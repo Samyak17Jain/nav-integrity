@@ -16,12 +16,15 @@ New ideas go in `later-ideas.md`. Do not touch that file until Week 4.
 
 ## Quickstart
 
+`make` is not required. The team runs commands directly via `pytest`/`python`;
+the Makefile targets below are just thin wrappers around the same commands
+and can be used interchangeably if you have `make` installed.
+
 ```bash
-make install
-make test
-make simulate
-make simulate SCENARIO=healthy
-make plot
+pip install -e . --break-system-packages   # or: make install
+pytest -v                                   # or: make test
+python experiments/run_scenario.py --scenario healthy   # or: make simulate
+python -m src.metrics --latest              # or: make plot
 ```
 
 ## Repo layout
