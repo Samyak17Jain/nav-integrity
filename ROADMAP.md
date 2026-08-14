@@ -1,0 +1,179 @@
+# Roadmap
+
+One-month sprint. Goal: a software-only navigation-integrity observer for
+PX4/ArduPilot, benchmarked against simple thresholds and PX4 status, with
+enough customer signal to decide whether to continue.
+
+Mark items done as you finish them: `- [ ]` → `- [x]`. Commit the checkbox
+change together with the related code/doc so `git log ROADMAP.md` is a real
+record of what shipped and when. See README.md "Roadmap" section for the
+exact workflow.
+
+Scope freeze applies the whole month — see README.md. If it's not on this
+list, it goes in `later-ideas.md`, not into code.
+
+---
+
+## Week 4 decision gate (applies to everyone)
+
+- [ ] Which faults do we detect?
+- [ ] Which faults do we miss?
+- [ ] Detection delay measured
+- [ ] False-alarm rate measured
+- [ ] Confidence correlates with actual error?
+- [ ] What does our system show that PX4 status doesn't?
+- [ ] Does any customer care?
+- [ ] Will anyone provide real logs or platform access?
+- [ ] Next measurable technical milestone defined
+- [ ] Continue / narrow / pivot / stop decision made
+
+---
+
+## Person H — Hardware, embedded, future chip boundary
+
+No hardware or chip fabrication this month. Job is to define the sensor
+contract and the future hardware boundary from real software requirements.
+
+### Week 1
+- [ ] `docs/sensor_contract.md` — units, axes, expected IMU/GNSS rates
+- [ ] `docs/coordinate_frames.md`
+- [ ] `docs/timestamp_contract.md`
+- [ ] `docs/data_rate_budget.md` (coordinate with Person D, who has a first pass)
+- [ ] Study estimator inputs/outputs with Person N
+
+### Week 2
+- [ ] Add realistic sensor timing errors to fault scenarios (with Person A)
+- [ ] Add sensor dropout/data-loss behavior definition
+- [ ] `docs/hw_sw_partition_v0.md` — candidate hardware/software split
+- [ ] Identify high-rate deterministic operations (timestamping, FIFO, innovation calc, thresholding, state machine)
+
+### Week 3
+- [ ] Map PX4 ULog fields to future hardware inputs
+- [ ] Measure real message rates from SITL
+- [ ] Identify data unavailable through plain MAVLink
+- [ ] `docs/future_integrity_coprocessor.md` (only if justified by real data — do not speculate ahead of measurements)
+
+### Week 4
+- [ ] Validate sensor-rate assumptions end to end
+- [ ] Companion-computer requirements documented
+- [ ] Final output: chip/co-processor concept backed by measured rates + one candidate hardware block (only if the software case supports it)
+
+---
+
+## Person N — Navigation and estimation
+
+Owns the estimator math. `src/ekf.py` is currently a placeholder — replace
+it, don't just extend it. Nobody else touches this file's math.
+
+### Week 1
+- [ ] Define the real state vector (start 2D, document 3D upgrade path)
+- [ ] `docs/estimator_design.md` — propagation + measurement equations
+- [ ] Working EKF on synthetic trajectory (replacing the placeholder)
+- [ ] Unit tests in `tests/`
+- [ ] Ground-truth-vs-estimate error within target on the healthy case
+
+### Week 2
+- [ ] Covariance propagation
+- [ ] Innovation / normalized-innovation calculation
+- [ ] Measurement gating (reject bad GNSS updates)
+- [ ] Define TRUSTED/DEGRADED/UNTRUSTED/LOST transitions with Person A
+- [ ] IMU bias-drift scenario handled
+
+### Week 3
+- [ ] Map PX4 SITL data into estimator schema
+- [ ] Run estimator on ULog-derived data
+- [ ] Compare against PX4's own estimate — document disagreement, don't claim superiority yet
+- [ ] Confirm which inputs are raw vs already-fused by PX4
+
+### Week 4
+- [ ] Upgrade to proper 3D state representation (attitude) if not already done
+- [ ] Add barometer only after GNSS/IMU is stable
+- [ ] Add magnetometer only after documenting its failure mode
+- [ ] Freeze estimator parameters — no more tuning after this
+- [ ] Present estimator in the customer demo
+
+---
+
+## Person D (me) — Data, integration, reproducibility
+
+Owns the plumbing everyone else runs their work through. Never touches
+`ekf.py` math or invents fault scenarios/thresholds.
+
+### Week 1
+- [x] Repository created, pushed, collaborators added
+- [x] Python environment + dependency management (`pyproject.toml`, `requirements.txt`)
+- [x] `src/data_io.py` — shared schema + experiment save/load contract
+- [x] `src/simulator.py` integration into pipeline
+- [x] `src/metrics.py` — error metrics + plotting + CLI
+- [x] `src/runner.py` — scenario registry + orchestration
+- [x] `experiments/run_scenario.py` — CLI entrypoint
+- [x] `tests/` — pipeline + runner tests
+- [x] CI (`.github/workflows/ci.yml`) — confirmed green
+- [x] README scope freeze + quickstart (pytest-first)
+- [x] `CONTRIBUTING.md`
+- [x] `docs/data_rate_budget.md` (first pass — H to review/extend)
+- [x] Fresh clone verified by a teammate
+- [ ] Linter/formatter wired up (`ruff` or `black`)
+- [ ] `reports/` policy decided and documented (what gets committed vs stays local)
+
+### Week 2
+- [ ] Multi-scenario comparison-table harness (reads all experiment dirs, builds one benchmark table)
+- [ ] Test for the aggregation harness
+- [ ] Automate running all scenarios in `AVAILABLE_SCENARIOS` in one command
+- [ ] Detection-delay / false-alarm metrics wired into the comparison table (once Person A defines fault scenarios)
+- [ ] Every result reproducible from saved config — spot check
+
+### Week 3
+- [ ] PX4 SITL launch scripted
+- [ ] ULog download/parse (`pyulog`)
+- [ ] ULog-to-internal-schema converter
+- [ ] Replay from ULog
+- [ ] Automate repeated SITL runs
+
+### Week 4
+- [ ] Automated final technical report generation
+- [ ] One-command demo (`make demo` or equivalent)
+- [ ] Package the observer for handoff
+- [ ] Customer-facing plots prepared
+- [ ] Confirm all 4 people can run the full project cold
+
+---
+
+## Person A — AI/ML, fault detection, anomaly evaluation
+
+Owns fault injection and the integrity/trust-state logic. Does not start
+with deep learning — rule-based/statistical baseline first, justify ML only
+if it beats that baseline.
+
+### Week 1
+- [ ] Sensor-data exploration (residuals, outliers) on synthetic healthy data
+- [ ] Basic threshold detector (throwaway, for learning)
+- [ ] Initial fault labels defined
+- [ ] `docs/vision_scope.md` — document where visual info would fail (no VIO build yet)
+
+### Week 2
+- [ ] Fault-injection framework (GNSS dropout 5s/30s, GNSS jump, noise increase, delay; IMU bias drift; timestamp disturbance)
+- [ ] Add these as real entries in `src/runner.py`'s `AVAILABLE_SCENARIOS`
+- [ ] Rule-based fault detector (`src/integrity_monitor.py`)
+- [ ] `docs/fault_detection_rules.md`
+- [ ] Work with Person N on TRUSTED/DEGRADED/UNTRUSTED/LOST transitions
+
+### Week 3
+- [ ] Compare detector output against PX4's own estimator status flags
+- [ ] Precision / recall / false alarms / misses / detection delay computed
+- [ ] Determine whether simple rules are sufficient
+
+### Week 4
+- [ ] Freeze the detector
+- [ ] Run on full benchmark suite
+- [ ] Try one simple statistical/ML model only if clearly justified
+- [ ] Explicit written conclusion: does ML add value in v0? ("No" is a valid, successful answer.)
+
+---
+
+## Customer track (team-wide, needs an explicit owner)
+
+- [ ] Week 1: 2+ conversations
+- [ ] Week 2: 4+ additional (running total ~6)
+- [ ] Week 3: running total 10–12
+- [ ] Week 4: running total 15–20, at least one design-partner candidate or a clear explanation why none exists
