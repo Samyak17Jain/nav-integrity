@@ -113,12 +113,12 @@ Owns the plumbing everyone else runs their work through. Never touches
 - [x] `CONTRIBUTING.md`
 - [x] `docs/data_rate_budget.md` (first pass — H to review/extend)
 - [x] Fresh clone verified by a teammate
-- [ ] Linter/formatter wired up (`ruff` or `black`)
-- [ ] `reports/` policy decided and documented (what gets committed vs stays local)
+- [x] Linter/formatter wired up (`ruff` or `black`)
+- [x] `reports/` policy decided and documented (what gets committed vs stays local)
 
 ### Week 2
-- [ ] Multi-scenario comparison-table harness (reads all experiment dirs, builds one benchmark table)
-- [ ] Test for the aggregation harness
+- [x] Multi-scenario comparison-table harness (reads all experiment dirs, builds one benchmark table)
+- [x] Test for the aggregation harness
 - [ ] Automate running all scenarios in `AVAILABLE_SCENARIOS` in one command
 - [ ] Detection-delay / false-alarm metrics wired into the comparison table (once Person A defines fault scenarios)
 - [ ] Every result reproducible from saved config — spot check
