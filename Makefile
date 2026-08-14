@@ -1,12 +1,18 @@
-.PHONY: install test simulate plot demo clean
+.PHONY: install test lint benchmark simulate plot demo clean
 
 SCENARIO ?= healthy
 
 install:
-	pip install -e . --break-system-packages
+	pip install -e ".[dev]" --break-system-packages
 
 test:
 	pytest -v
+
+lint:
+	ruff check .
+
+benchmark:
+	python -m src.benchmark
 
 simulate:
 	python experiments/run_scenario.py --scenario $(SCENARIO)

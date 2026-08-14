@@ -1,13 +1,13 @@
-import sys
 import os
+import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 
-from src.simulator import SimConfig, run_simulation
 from src.ekf import run_estimator
 from src.metrics import compute_error_metrics
+from src.simulator import SimConfig, run_simulation
 
 
 def test_simulation_generates_expected_shapes():
