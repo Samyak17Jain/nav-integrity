@@ -1,0 +1,47 @@
+import json
+import os
+
+from src.data_io import load_experiment
+from src.runner import build_experiment_config, get_scenario, list_scenarios, run_experiment
+
+
+def test_scenario_registry_starts_with_healthy_only():
+    assert list_scenarios() == ["healthy"]
+
+
+def test_experiment_config_preserves_scenario_metadata():
+    scenario = get_scenario("healthy")
+    config = build_experiment_config(scenario)
+
+    assert config["scenario_name"] == "healthy"
+    assert config["scenario_metadata"]["fault"]["type"] == "none"
+    assert "fault_onset_time" in config
+    assert "fault_duration" in config
+
+
+def test_run_experiment_writes_standard_contract(tmp_path):
+    exp_dir, _, _, _, metrics = run_experiment(
+        scenario_name="healthy",
+        output_root=str(tmp_path),
+        experiment_id="test_healthy",
+    )
+
+    expected_files = {
+        "config.json",
+        "raw_data.csv",
+        "estimate.csv",
+        "metrics.json",
+        "gnss_data.csv",
+        "trajectory_plot.png",
+    }
+    assert expected_files.issubset(set(os.listdir(exp_dir)))
+
+    config, raw_df, estimate_df, loaded_metrics = load_experiment(exp_dir)
+    assert config["scenario_name"] == "healthy"
+    assert len(raw_df) == len(estimate_df)
+    assert {"ax", "ay"}.issubset(raw_df.columns)
+    assert loaded_metrics == metrics
+
+    with open(os.path.join(exp_dir, "config.json")) as f:
+        raw_config = json.load(f)
+    assert raw_config["scenario_metadata"]["fault"]["duration_s"] is None
