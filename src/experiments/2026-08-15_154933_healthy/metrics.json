@@ -1,0 +1,7 @@
+{
+  "rmse_pos_m": 0.9706760075936635,
+  "max_pos_error_m": 3.011959900627691,
+  "mean_pos_error_m": 0.8440701844136164,
+  "final_pos_error_m": 0.8447512958000242,
+  "n_samples": 3000
+}
