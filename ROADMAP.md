@@ -35,11 +35,15 @@ No hardware or chip fabrication this month. Job is to define the sensor
 contract and the future hardware boundary from real software requirements.
 
 ### Week 1
-- [ ] `docs/sensor_contract.md` — units, axes, expected IMU/GNSS rates
-- [ ] `docs/coordinate_frames.md`
-- [ ] `docs/timestamp_contract.md`
+- [x] `docs/sensor_contract.md` — units, axes, expected IMU/GNSS rates
+- [x] `docs/coordinate_frames.md`
+- [x] `docs/timestamp_contract.md`
 - [ ] `docs/data_rate_budget.md` (coordinate with Person D, who has a first pass)
 - [ ] Study estimator inputs/outputs with Person N
+- [ ] **BLOCKER: resolve ENU-vs-NED conflict** between `src/data_io.py`
+      (x=east,y=north) and `coordinate_frames.md` (x=north,y=east) before
+      Person N proceeds with the real EKF. See conflict note in
+      `src/data_io.py` docstring.
 
 ### Week 2
 - [ ] Add realistic sensor timing errors to fault scenarios (with Person A)
