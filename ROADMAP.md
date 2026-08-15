@@ -133,8 +133,8 @@ Owns the plumbing everyone else runs their work through. Never touches
 ### Week 2
 - [x] Multi-scenario comparison-table harness (reads all experiment dirs, builds one benchmark table)
 - [x] Test for the aggregation harness
-- [ ] Automate running all scenarios in `AVAILABLE_SCENARIOS` in one command
-- [ ] Detection-delay / false-alarm metrics wired into the comparison table (once Person A defines fault scenarios)
+- [x] Automate running all scenarios in `AVAILABLE_SCENARIOS` in one command — `make simulate-all` / `run_all_scenarios()`
+- [x] Detection-delay / false-alarm metrics wired into the comparison table — `compute_detection_metrics()`, live now with `detected=None`/`false_alarm=False` since Person A's state machine isn't built yet; numbers go real automatically once it lands
 - [x] Every result reproducible from saved config — spot check
 
 ### Week 3
