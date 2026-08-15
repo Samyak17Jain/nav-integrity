@@ -139,8 +139,8 @@ class EKF:
         K = self.P @ self.H.T @ np.linalg.inv(S)
 
         self.x = self.x + K @ y
-        I = np.eye(6)
-        self.P = (I - K @ self.H) @ self.P @ (I - K @ self.H).T + K @ self.R @ K.T
+        identity = np.eye(6)
+        self.P = (identity - K @ self.H) @ self.P @ (identity - K @ self.H).T + K @ self.R @ K.T
 
         nis = float(y.T @ np.linalg.inv(S) @ y)
         return nis
