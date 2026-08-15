@@ -40,10 +40,9 @@ contract and the future hardware boundary from real software requirements.
 - [x] `docs/timestamp_contract.md`
 - [ ] `docs/data_rate_budget.md` (coordinate with Person D, who has a first pass)
 - [ ] Study estimator inputs/outputs with Person N
-- [ ] **BLOCKER: resolve ENU-vs-NED conflict** between `src/data_io.py`
-      (x=east,y=north) and `coordinate_frames.md` (x=north,y=east) before
-      Person N proceeds with the real EKF. See conflict note in
-      `src/data_io.py` docstring.
+- [x] ~~BLOCKER: resolve ENU-vs-NED conflict~~ — resolved, team decided
+      NED (x=north, y=east), `src/data_io.py`/`metrics.py` updated to match
+      `coordinate_frames.md`. Clear for Person N to build the real EKF.
 
 ### Week 2
 - [ ] Add realistic sensor timing errors to fault scenarios (with Person A)
