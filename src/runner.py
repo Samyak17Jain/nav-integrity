@@ -74,26 +74,46 @@ def build_experiment_config(scenario: Scenario) -> dict[str, Any]:
     }
 
 
-def run_experiment(
-    scenario_name: str = "healthy",
-    output_root: str = "experiments",
-    experiment_id: str | None = None,
-) -> tuple[str, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, Any]]:
-    """Run a named scenario and write the standard experiment output contract."""
-    scenario = get_scenario(scenario_name)
-    cfg = scenario.sim_config
+# Keys added on top of SimConfig's own fields when building an experiment
+# config (see build_experiment_config). Stripped back out in
+# sim_config_from_saved_config so a saved config.json round-trips into a
+# SimConfig cleanly.
+_NON_SIMCONFIG_KEYS = {"scenario_name", "scenario_description", "scenario_metadata"}
 
+
+def sim_config_from_saved_config(saved_config: dict[str, Any]) -> SimConfig:
+    """Reconstruct a SimConfig from a previously saved experiment config.json.
+
+    This is the reproducibility path: given nothing but a config.json on
+    disk, rerun the exact same simulation. Only known SimConfig fields are
+    passed through - unknown/extra keys (scenario_name, etc.) are dropped
+    rather than erroring, so old saved configs stay loadable if SimConfig
+    gains new fields later.
+    """
+    known_fields = {f.name for f in SimConfig.__dataclass_fields__.values()}
+    filtered = {k: v for k, v in saved_config.items() if k in known_fields}
+    return SimConfig(**filtered)
+
+
+def _run_pipeline(
+    cfg: SimConfig,
+    config_to_save: dict[str, Any],
+    output_root: str,
+    experiment_id: str,
+) -> tuple[str, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, Any]]:
+    """Shared simulate -> estimate -> save pipeline. Used by both
+    run_experiment (named scenario) and run_experiment_from_config
+    (reproducibility path)."""
     true_df, imu_df, gnss_df = run_simulation(cfg)
     raw_df = pd.merge(true_df, imu_df, on="t", how="inner")
     estimate_df = run_estimator(imu_df, gnss_df, dt=cfg.dt)
     metrics = compute_error_metrics(raw_df, estimate_df)
 
-    run_id = experiment_id or f"{datetime.now().strftime('%Y-%m-%d_%H%M%S')}_{scenario.name}"
-    exp_dir = os.path.join(output_root, run_id)
+    exp_dir = os.path.join(output_root, experiment_id)
 
     save_experiment(
         exp_dir,
-        config=build_experiment_config(scenario),
+        config=config_to_save,
         raw_df=raw_df,
         estimate_df=estimate_df,
         metrics=metrics,
@@ -102,3 +122,38 @@ def run_experiment(
     plot_experiment(true_df, estimate_df, gnss_df, os.path.join(exp_dir, "trajectory_plot.png"))
 
     return exp_dir, raw_df, gnss_df, estimate_df, metrics
+
+
+def run_experiment(
+    scenario_name: str = "healthy",
+    output_root: str = "experiments",
+    experiment_id: str | None = None,
+) -> tuple[str, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, Any]]:
+    """Run a named scenario and write the standard experiment output contract."""
+    scenario = get_scenario(scenario_name)
+    run_id = experiment_id or f"{datetime.now().strftime('%Y-%m-%d_%H%M%S')}_{scenario.name}"
+    return _run_pipeline(
+        cfg=scenario.sim_config,
+        config_to_save=build_experiment_config(scenario),
+        output_root=output_root,
+        experiment_id=run_id,
+    )
+
+
+def run_experiment_from_config(
+    saved_config: dict[str, Any],
+    output_root: str = "experiments",
+    experiment_id: str | None = None,
+) -> tuple[str, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, Any]]:
+    """Reproducibility entry point: rerun a scenario from a previously saved
+    config.json rather than from AVAILABLE_SCENARIOS. Used to spot-check that
+    old experiments are exactly reproducible from disk alone."""
+    cfg = sim_config_from_saved_config(saved_config)
+    scenario_name = saved_config.get("scenario_name", "reproduced")
+    run_id = experiment_id or f"{datetime.now().strftime('%Y-%m-%d_%H%M%S')}_{scenario_name}_reproduced"
+    return _run_pipeline(
+        cfg=cfg,
+        config_to_save=saved_config,
+        output_root=output_root,
+        experiment_id=run_id,
+    )

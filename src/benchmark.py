@@ -73,7 +73,7 @@ def build_benchmark_table(base_dir: str = "experiments") -> pd.DataFrame:
 
         row = {
             "scenario": scenario_name,
-            "experiment_dir": exp_dir,
+            "experiment_dir": exp_dir.replace(os.sep, "/"),
             "fault_type": fault_meta.get("type", "none"),
             "fault_onset_s": fault_meta.get("onset_time_s"),
             "fault_duration_s": fault_meta.get("duration_s"),
