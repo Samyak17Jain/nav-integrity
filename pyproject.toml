@@ -14,5 +14,19 @@ dependencies = [
     "pydantic>=2.5",
 ]
 
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.6",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]  # line length handled loosely; don't block on it mid-sprint
+

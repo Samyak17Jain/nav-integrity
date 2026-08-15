@@ -1,0 +1,3 @@
+scenario,experiment_dir,fault_type,fault_onset_s,fault_duration_s,final_state,detected,detection_time_s,recovery_behaviour,rmse_pos_m,max_pos_error_m,mean_pos_error_m,final_pos_error_m,n_samples
+2026-08-14_104229_healthy,experiments/2026-08-14_104229_healthy,none,,,TRUSTED,,,,0.9706760075936635,3.011959900627691,0.8440701844136164,0.8447512958000242,3000
+healthy,experiments/spotcheck_reproduced,none,,,TRUSTED,,,,0.9706760075936635,3.011959900627691,0.8440701844136164,0.8447512958000242,3000

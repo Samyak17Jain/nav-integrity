@@ -54,5 +54,25 @@ experiments/<experiment_id>/
 ├── raw_data.csv
 ├── estimate.csv
 ├── metrics.json
-└── report.html
+├── gnss_data.csv
+└── trajectory_plot.png
 ```
+
+## Roadmap
+
+See `ROADMAP.md` for the full 4-week, 4-person sprint plan and each
+person's weekly deliverables.
+
+As you complete a task, check it off directly in `ROADMAP.md`
+(`- [ ]` → `- [x]`) and commit that change along with the related code, e.g.:
+
+```bash
+git add ROADMAP.md src/whatever_you_built.py
+git commit -m "week1(N): basic EKF on synthetic trajectory"
+git push
+```
+
+Keep the checkbox commit in the same commit as the work when possible —
+that way `git log ROADMAP.md` doubles as a dated record of what actually
+shipped and when, without a separate status meeting.
+

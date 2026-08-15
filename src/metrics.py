@@ -12,9 +12,9 @@ import argparse
 import json
 import os
 
+import matplotlib
 import numpy as np
 import pandas as pd
-import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -45,8 +45,8 @@ def plot_experiment(true_df: pd.DataFrame, estimate_df: pd.DataFrame, gnss_df: p
     ax.plot(estimate_df["est_x"], estimate_df["est_y"], label="estimate", linewidth=1.5, linestyle="--")
     if gnss_df is not None:
         ax.scatter(gnss_df["x"], gnss_df["y"], s=8, alpha=0.3, color="gray", label="raw GNSS")
-    ax.set_xlabel("x (m, east)")
-    ax.set_ylabel("y (m, north)")
+    ax.set_xlabel("x (m, north)")
+    ax.set_ylabel("y (m, east)")
     ax.set_title("Trajectory: truth vs GNSS vs estimate")
     ax.legend()
     ax.axis("equal")
