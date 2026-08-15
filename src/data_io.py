@@ -6,13 +6,22 @@ writes these shapes. Keep this file the single source of truth for field
 names and units so Week 3's PX4 ingestion doesn't require rewriting Week 1
 code.
 
+*** UNRESOLVED CONVENTION CONFLICT (flag, do not silently pick a side) ***
+This file's ENU convention (x=east, y=north) does NOT match
+docs/coordinate_frames.md (x=north, y=east, derived from PX4's NED frame).
+That is an axis swap, not a naming difference. Whoever updates ekf.py for
+the real 3D estimator MUST resolve this first - either update this file
+and simulator.py/ekf.py to match coordinate_frames.md, or update
+coordinate_frames.md to match this file. Do not proceed with new estimator
+work until one of the two docs is corrected and this note is removed.
+
 Units:
   time      seconds, monotonic, float64
-  position  metres, local ENU frame (x=east, y=north, z=up)
+  position  metres, local ENU frame (x=east, y=north, z=up) -- SEE CONFLICT NOTE ABOVE
   velocity  m/s, same frame
   accel     m/s^2, body frame
   gyro      rad/s, body frame
-  gnss pos  metres, local ENU frame (converted upstream from lat/lon/alt)
+  gnss pos  metres, local ENU frame (converted upstream from lat/lon/alt) -- SEE CONFLICT NOTE ABOVE
 """
 
 from __future__ import annotations
