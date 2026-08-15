@@ -1,4 +1,4 @@
-.PHONY: install test lint benchmark simulate plot demo clean
+.PHONY: install test lint benchmark simulate simulate-all plot demo clean
 
 SCENARIO ?= healthy
 
@@ -16,6 +16,9 @@ benchmark:
 
 simulate:
 	python experiments/run_scenario.py --scenario $(SCENARIO)
+
+simulate-all:
+	python experiments/run_scenario.py --all
 
 plot:
 	python -m src.metrics --latest

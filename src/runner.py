@@ -157,3 +157,20 @@ def run_experiment_from_config(
         output_root=output_root,
         experiment_id=run_id,
     )
+
+
+def run_all_scenarios(
+    output_root: str = "experiments",
+) -> dict[str, tuple[str, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, Any]]]:
+    """Run every scenario currently in AVAILABLE_SCENARIOS.
+
+    Scenario-agnostic by construction: today this runs just "healthy";
+    once Person A adds real fault scenarios to AVAILABLE_SCENARIOS, this
+    picks them up automatically with no changes needed here. Returns a
+    dict keyed by scenario name so callers (e.g. the benchmark CLI) can
+    report per-scenario results without re-reading from disk.
+    """
+    results = {}
+    for name in list_scenarios():
+        results[name] = run_experiment(scenario_name=name, output_root=output_root)
+    return results

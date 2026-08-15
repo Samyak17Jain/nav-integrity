@@ -1,3 +1,2 @@
-scenario,experiment_dir,fault_type,fault_onset_s,fault_duration_s,final_state,detected,detection_time_s,recovery_behaviour,rmse_pos_m,max_pos_error_m,mean_pos_error_m,final_pos_error_m,n_samples
-2026-08-14_104229_healthy,experiments/2026-08-14_104229_healthy,none,,,TRUSTED,,,,0.9706760075936635,3.011959900627691,0.8440701844136164,0.8447512958000242,3000
-healthy,experiments/spotcheck_reproduced,none,,,TRUSTED,,,,0.9706760075936635,3.011959900627691,0.8440701844136164,0.8447512958000242,3000
+scenario,experiment_dir,fault_type,fault_onset_s,fault_duration_s,final_state,detected,detection_time_s,false_alarm,recovery_time_s,rmse_pos_m,max_pos_error_m,mean_pos_error_m,final_pos_error_m,rmse_vel_mps,max_vel_error_mps,mean_vel_error_mps,final_vel_error_mps,n_samples
+healthy,experiments/2026-08-15_222456_healthy,none,,,TRUSTED,,,False,,0.8058907799420444,3.2300407059972382,0.6815325810155338,0.49949562065071496,0.8058738346986565,5.00151208615837,0.3743939096976025,0.18400369565610736,3000
