@@ -6,22 +6,18 @@ writes these shapes. Keep this file the single source of truth for field
 names and units so Week 3's PX4 ingestion doesn't require rewriting Week 1
 code.
 
-*** UNRESOLVED CONVENTION CONFLICT (flag, do not silently pick a side) ***
-This file's ENU convention (x=east, y=north) does NOT match
-docs/coordinate_frames.md (x=north, y=east, derived from PX4's NED frame).
-That is an axis swap, not a naming difference. Whoever updates ekf.py for
-the real 3D estimator MUST resolve this first - either update this file
-and simulator.py/ekf.py to match coordinate_frames.md, or update
-coordinate_frames.md to match this file. Do not proceed with new estimator
-work until one of the two docs is corrected and this note is removed.
+Convention: NED-derived horizontal frame (per docs/coordinate_frames.md),
+matching PX4's local frame. x=north, y=east. This project is 2D-only for
+now (no z/down component tracked) - see docs/coordinate_frames.md for the
+full rationale and the body-frame/yaw conventions.
 
 Units:
   time      seconds, monotonic, float64
-  position  metres, local ENU frame (x=east, y=north, z=up) -- SEE CONFLICT NOTE ABOVE
+  position  metres, local NED-derived horizontal frame (x=north, y=east)
   velocity  m/s, same frame
   accel     m/s^2, body frame
   gyro      rad/s, body frame
-  gnss pos  metres, local ENU frame (converted upstream from lat/lon/alt) -- SEE CONFLICT NOTE ABOVE
+  gnss pos  metres, local NED-derived horizontal frame (converted upstream from lat/lon)
 """
 
 from __future__ import annotations
@@ -36,8 +32,8 @@ import pandas as pd
 @dataclass
 class TrajectoryPoint:
     t: float
-    true_x: float
-    true_y: float
+    true_x: float  # north, metres
+    true_y: float  # east, metres
     true_vx: float
     true_vy: float
 
@@ -53,8 +49,8 @@ class ImuMeasurement:
 @dataclass
 class GnssMeasurement:
     t: float
-    x: float  # measured position, metres, ENU
-    y: float
+    x: float  # measured position, metres, NED-derived (north)
+    y: float  # measured position, metres, NED-derived (east)
     valid: bool = True
     hdop: float = 1.0
     sat_count: int = 12
