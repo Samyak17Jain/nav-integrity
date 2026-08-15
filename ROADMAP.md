@@ -121,7 +121,7 @@ Owns the plumbing everyone else runs their work through. Never touches
 - [x] Test for the aggregation harness
 - [ ] Automate running all scenarios in `AVAILABLE_SCENARIOS` in one command
 - [ ] Detection-delay / false-alarm metrics wired into the comparison table (once Person A defines fault scenarios)
-- [ ] Every result reproducible from saved config — spot check
+- [x] Every result reproducible from saved config — spot check
 
 ### Week 3
 - [ ] PX4 SITL launch scripted
