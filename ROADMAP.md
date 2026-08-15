@@ -69,18 +69,20 @@ Owns the estimator math. `src/ekf.py` is currently a placeholder — replace
 it, don't just extend it. Nobody else touches this file's math.
 
 ### Week 1
-- [ ] Define the real state vector (start 2D, document 3D upgrade path)
-- [ ] `docs/estimator_design.md` — propagation + measurement equations
-- [ ] Working EKF on synthetic trajectory (replacing the placeholder)
-- [ ] Unit tests in `tests/`
-- [ ] Ground-truth-vs-estimate error within target on the healthy case
+- [x] Define the real state vector (start 2D, document 3D upgrade path)
+- [x] `docs/estimator_design.md` — propagation + measurement equations
+- [x] Working EKF on synthetic trajectory (replacing the placeholder) —
+      merged `96d9a8c`, adds accel-bias state, NED-consistent
+- [x] Unit tests in `tests/` — `tests/test_ekf.py`, 13 tests
+- [x] Ground-truth-vs-estimate error within target on the healthy case —
+      RMSE pos 0.81m, steady-state RMSE vel 0.17m/s
 
 ### Week 2
-- [ ] Covariance propagation
-- [ ] Innovation / normalized-innovation calculation
-- [ ] Measurement gating (reject bad GNSS updates)
+- [x] Covariance propagation — done as part of Week 1 EKF delivery
+- [x] Innovation / normalized-innovation calculation — `update()` returns NIS
+- [ ] Measurement gating (reject bad GNSS updates) — NIS computed but not yet used to gate/reject
 - [ ] Define TRUSTED/DEGRADED/UNTRUSTED/LOST transitions with Person A
-- [ ] IMU bias-drift scenario handled
+- [x] IMU bias-drift scenario handled — bias is a state variable, tested in `test_bias_estimate_converges_with_gnss_corrections`
 
 ### Week 3
 - [ ] Map PX4 SITL data into estimator schema
@@ -118,6 +120,15 @@ Owns the plumbing everyone else runs their work through. Never touches
 - [x] Fresh clone verified by a teammate
 - [x] Linter/formatter wired up (`ruff` or `black`)
 - [x] `reports/` policy decided and documented (what gets committed vs stays local)
+- [x] **Schema decision: keep both `data_io.py` and `interfaces.py`, layered.**
+      `data_io.py`'s `ImuMeasurement`/`GnssMeasurement` stays what
+      `simulator.py`/`ekf.py`/`runner.py`/`benchmark.py` actually run on —
+      no changes needed there. `interfaces.py`'s `ImuSample`/`GnssSample`
+      (H's PX4-facing schema: provenance, stream health, frozen) becomes
+      the ingestion-boundary schema for Week 3's PX4/ULog adapter. Adapter
+      converts `interfaces.py` → `data_io.py` at the boundary; nothing
+      downstream of that boundary changes. Owned jointly by D+H when
+      Week 3 adapter work starts.
 
 ### Week 2
 - [x] Multi-scenario comparison-table harness (reads all experiment dirs, builds one benchmark table)
