@@ -4,14 +4,20 @@ Internal PX4-facing sensor interfaces (Week 1 draft).
 Defines the frozen dataclasses described in docs/internal_interfaces.md -
 the target schema for Week 3's PX4/ULog adapter.
 
-NOT YET WIRED IN: these are separate from and do not replace
-src/data_io.py's ImuMeasurement/GnssMeasurement, which are the simpler
-schema the synthetic simulator/EKF/runner pipeline currently uses.
-When the Week 3 PX4 adapter is built, expect either:
-  (a) data_io.py's schema grows to match this one, or
-  (b) this module's samples get converted into data_io.py's schema
-      at the adapter boundary.
-Don't assume the two are interchangeable until that decision is made.
+ARCHITECTURE DECISION (locked): this module and src/data_io.py are both
+kept, layered, not merged into one schema.
+  - src/data_io.py's ImuMeasurement/GnssMeasurement remain what
+    simulator.py/ekf.py/runner.py/benchmark.py actually run on. No changes
+    needed there for Weeks 1-2.
+  - This module (ImuSample/GnssSample) is the ingestion-boundary schema
+    for real PX4/ULog data in Week 3 - richer on purpose (provenance,
+    stream health, frozen/immutable) because real sensor data needs that
+    and synthetic data doesn't.
+  - The Week 3 PX4 adapter converts ImuSample/GnssSample -> data_io.py's
+    ImuMeasurement/GnssMeasurement at the boundary. Nothing downstream of
+    that conversion (EKF, runner, benchmark) needs to change.
+  - Owned jointly by Person D (integration) and Person H (sensor
+    contract) when Week 3 adapter work starts.
 
 Convention: NED-derived horizontal frame (x=north, y=east), consistent
 with docs/coordinate_frames.md and data_io.py.
