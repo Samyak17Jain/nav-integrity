@@ -2,7 +2,13 @@ import json
 import os
 
 from src.data_io import load_experiment
-from src.runner import build_experiment_config, get_scenario, list_scenarios, run_experiment
+from src.runner import (
+    build_experiment_config,
+    get_scenario,
+    list_scenarios,
+    run_all_scenarios,
+    run_experiment,
+)
 
 
 def test_scenario_registry_starts_with_healthy_only():
@@ -45,3 +51,22 @@ def test_run_experiment_writes_standard_contract(tmp_path):
     with open(os.path.join(exp_dir, "config.json")) as f:
         raw_config = json.load(f)
     assert raw_config["scenario_metadata"]["fault"]["duration_s"] is None
+
+
+def test_run_all_scenarios_runs_every_registered_scenario(tmp_path):
+    results = run_all_scenarios(output_root=str(tmp_path))
+
+    assert set(results.keys()) == set(list_scenarios())
+    assert set(results.keys()) == {"healthy"}  # today; grows automatically with the registry
+
+    for name, (exp_dir, _, _, _, metrics) in results.items():
+        assert os.path.isdir(exp_dir)
+        assert "rmse_pos_m" in metrics
+
+
+def test_run_all_scenarios_writes_standard_contract_for_each(tmp_path):
+    results = run_all_scenarios(output_root=str(tmp_path))
+
+    expected_files = {"config.json", "raw_data.csv", "estimate.csv", "metrics.json"}
+    for _name, (exp_dir, *_rest) in results.items():
+        assert expected_files.issubset(set(os.listdir(exp_dir)))
