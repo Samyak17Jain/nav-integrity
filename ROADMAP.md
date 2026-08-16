@@ -48,6 +48,8 @@ contract and the future hardware boundary from real software requirements.
 - [ ] Add realistic sensor timing errors to fault scenarios (with Person A)
 - [ ] Add sensor dropout/data-loss behavior definition
 - [ ] `docs/hw_sw_partition_v0.md` — candidate hardware/software split
+      (ownership/scope section done, `4225724`; candidate blocks + timing
+      budget + numerical representation still open)
 - [ ] Identify high-rate deterministic operations (timestamping, FIFO, innovation calc, thresholding, state machine)
 
 ### Week 3
