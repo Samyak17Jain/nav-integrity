@@ -169,7 +169,7 @@ if it beats that baseline.
 - [x] Sensor-data exploration (residuals, outliers) on synthetic healthy data — `experiments/week1_sensor_exploration.ipynb`
 - [x] Basic threshold detector (throwaway, for learning) — 3-sigma statistical thresholding on accel residuals, ~0.30% false-positive rate documented
 - [x] Initial fault labels defined — NOMINAL/SUSPECT labels in notebook, exported for Week 2
-- [ ] `docs/vision_scope.md` — document where visual info would fail (no VIO build yet). Note: `visions_scope.md` landed at repo root in the `579220a` merge — wrong location/filename vs the roadmap's `docs/vision_scope.md`; ask A to move+rename, or D can do it as a quick cleanup.
+- [x] `docs/vision_scope.md` — document where visual info would fail (no VIO build yet). Moved from repo-root `visions_scope.md` to `docs/vision_scope.md`.
 
 ### Week 2
 - [x] Fault-injection framework (GNSS dropout, timing faults) — `docs/timing_fault_scenarios.md`, merged `579220a`
