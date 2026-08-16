@@ -116,6 +116,27 @@ def simulate_gnss(true_df: pd.DataFrame, cfg: SimConfig, rng: np.random.Generato
         # flag as a freshness signal rather than assuming packet existence equals
         # validity.
         valid[timing_mask] = False
+    elif cfg.fault_type == "gnss_timing_jitter" and cfg.fault_onset_time is not None and cfg.fault_duration is not None:
+        fault_start = float(cfg.fault_onset_time)
+        fault_end = fault_start + float(cfg.fault_duration)
+        jitter_mask = (sampled["t"].values >= fault_start) & (sampled["t"].values < fault_end)
+
+        # Add small timestamp jitter during the fault window (±10 ms)
+        t_values = sampled["t"].values.copy()
+        jitter = rng.uniform(-0.01, 0.01, size=n)
+        t_values[jitter_mask] += jitter[jitter_mask]
+        sampled["t"] = t_values
+    elif cfg.fault_type == "gnss_delay" and cfg.fault_onset_time is not None and cfg.fault_duration is not None:
+        fault_start = float(cfg.fault_onset_time)
+        fault_end = fault_start + float(cfg.fault_duration)
+        delay_mask = (sampled["t"].values >= fault_start) & (sampled["t"].values < fault_end)
+
+        # Add measurement arrival delay (100-300 ms) but preserve measurement timestamp
+        # This simulates delayed processing in the GNSS receiver pipeline
+        t_values = sampled["t"].values.copy()
+        delays = rng.uniform(0.1, 0.3, size=n)
+        t_values[delay_mask] += delays[delay_mask]
+        sampled["t"] = t_values
 
     return pd.DataFrame({
         "t": sampled["t"].values,

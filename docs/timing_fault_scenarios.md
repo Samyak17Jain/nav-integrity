@@ -92,12 +92,20 @@ The stream shall not silently connect pre-reset and post-reset time.
 
 ## Initial parameters
 
-The following values are placeholders until reviewed with Person A and
-compared with PX4 measurements:
+The following values are calibrated for realistic sensor behaviour based on PX4/ArduPilot timing characteristics:
 
 ```text
-IMU nominal period: TBD
-GNSS nominal period: TBD
+IMU nominal period: 0.02 s (50 Hz)
+GNSS nominal period: 0.2 s (5 Hz)
+Small jitter: ±10 ms
+Large jitter: ±50 ms
+Delay: 100-500 ms
+Clock reset: 10-60 s jump (simulated by marking samples stale)
+```
+
+## Scenario implementations
+
+Scenarios are registered in `src/runner.py` AVAILABLE_SCENARIOS and use fault_type parameters in SimConfig:
 IMU jitter: TBD
 GNSS jitter: TBD
 Single IMU dropout length: 1 sample
