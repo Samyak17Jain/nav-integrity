@@ -179,8 +179,8 @@ class EKF:
 
         K = self.P @ self.H.T @ S_inv
         self.x = self.x + K @ y
-        I = np.eye(6)
-        self.P = (I - K @ self.H) @ self.P @ (I - K @ self.H).T + K @ self.R @ K.T
+        identity = np.eye(6)
+        self.P = (identity - K @ self.H) @ self.P @ (identity - K @ self.H).T + K @ self.R @ K.T
 
         self.last_update_accepted = True
         return nis
