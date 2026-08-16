@@ -118,14 +118,14 @@ def test_compute_detection_metrics_missing_state_column_returns_none():
 
 def test_evaluate_state_marks_missing_gnss_and_high_innovation():
     assert evaluate_state(has_gnss=False, innovation_norm=None) == "LOST"
-    assert evaluate_state(has_gnss=True, innovation_norm=6.0) == "DEGRADED"
-    assert evaluate_state(has_gnss=True, innovation_norm=20.0) == "UNTRUSTED"
+    assert evaluate_state(has_gnss=True, innovation_norm=16.0) == "DEGRADED"
+    assert evaluate_state(has_gnss=True, innovation_norm=31.0) == "UNTRUSTED"
 
 
 def test_apply_monitor_state_assigns_trust_levels_from_estimate_rows():
     estimate_df = pd.DataFrame({
         "t": [0.0, 0.2, 0.4],
-        "innovation_norm": [1.0, 7.0, float("nan")],
+        "innovation_norm": [1.0, 16.0, float("nan")],
         "state": ["TRUSTED", "TRUSTED", "TRUSTED"],
     })
     gnss_df = pd.DataFrame({
