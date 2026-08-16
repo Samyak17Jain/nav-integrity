@@ -87,7 +87,7 @@ it, don't just extend it. Nobody else touches this file's math.
 - [x] Covariance propagation — done as part of Week 1 EKF delivery
 - [x] Innovation / normalized-innovation calculation — `update()` returns NIS
 - [x] Measurement gating (reject bad GNSS updates) — merged `a637bfc`, chi-square NIS gating (`CHI2_95_2DOF`), gate off by default (documented reason: breaks healthy-case convergence otherwise), tests cover GNSS update gating
-- [ ] Define TRUSTED/DEGRADED/UNTRUSTED/LOST transitions with Person A
+- [x] Define TRUSTED/DEGRADED/UNTRUSTED/LOST transitions with Person A — `src/integrity_monitor.py`, merged `579220a` (see also Person A's Week2 section)
 - [x] IMU bias-drift scenario handled — bias is a state variable, tested in `test_bias_estimate_converges_with_gnss_corrections`
 
 ### Week 3
