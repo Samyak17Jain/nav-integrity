@@ -47,10 +47,14 @@ contract and the future hardware boundary from real software requirements.
 ### Week 2
 - [ ] Add realistic sensor timing errors to fault scenarios (with Person A)
 - [ ] Add sensor dropout/data-loss behavior definition
-- [ ] `docs/hw_sw_partition_v0.md` — candidate hardware/software split
-      (ownership/scope section done, `4225724`; candidate blocks + timing
-      budget + numerical representation still open)
-- [ ] Identify high-rate deterministic operations (timestamping, FIFO, innovation calc, thresholding, state machine)
+- [x] `docs/hw_sw_partition_v0.md` — candidate hardware/software split.
+      Full v0 done (`6d1a75c`): candidate selected (Timestamp and
+      Stream-Health Monitor), I/O signals, timing/numerical requirements,
+      conceptual register map, verification strategy, 15 open questions.
+      Note: proposes `src/integrity_observer/conversions.py` as the
+      conversion module path — new package structure, confirm with H
+      before Week 3 adapter work depends on it.
+- [x] Identify high-rate deterministic operations (timestamping, FIFO, innovation calc, thresholding, state machine) — covered in the same doc's function inventory (§7) and candidate list (§8.2)
 
 ### Week 3
 - [ ] Map PX4 ULog fields to future hardware inputs
