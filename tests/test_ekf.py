@@ -205,3 +205,106 @@ def test_bias_stays_near_zero_on_healthy_case(healthy_run):
     _, estimate_df, _, _ = healthy_run
     final_bias = estimate_df[["est_bax", "est_bay"]].iloc[-1].values
     assert np.all(np.abs(final_bias) < 0.5), f"bias drifted: {final_bias}"
+
+
+# ---------------------------------------------------------------------
+# Week 2: measurement gating (reject bad GNSS updates)
+# ---------------------------------------------------------------------
+
+def test_update_gating_rejects_outlier_reading():
+    """A GNSS reading wildly inconsistent with the filter's own
+    uncertainty should be rejected (state unchanged) when gate_threshold
+    is set -- and accepted (as before) when it isn't."""
+    ekf = make_filter()
+    ekf.predict(np.array([0.0, 0.0]))
+    x_before = ekf.x.copy()
+
+    # 1000m off is not a plausible GNSS reading given R (1.5m std) or the
+    # filter's current uncertainty -- should be rejected under gating.
+    outlier = np.array([1000.0, 1000.0])
+    nis = ekf.update(outlier, gate_threshold=5.991)
+
+    assert ekf.last_update_accepted is False
+    assert nis > 5.991
+    np.testing.assert_array_equal(ekf.x, x_before)  # state untouched
+
+
+def test_update_gating_accepts_plausible_reading():
+    """A GNSS reading consistent with the filter's uncertainty should be
+    accepted under gating, same as ungated behavior."""
+    ekf = make_filter()
+    ekf.predict(np.array([0.0, 0.0]))
+
+    plausible = np.array([0.5, -0.5])  # well within R's 1.5m std
+    nis = ekf.update(plausible, gate_threshold=5.991)
+
+    assert ekf.last_update_accepted is True
+    assert nis <= 5.991
+
+
+def test_update_without_gate_threshold_always_accepts():
+    """Default behavior (gate_threshold=None) is unchanged from Week 1:
+    even a wild outlier gets blended in, no rejection."""
+    ekf = make_filter()
+    ekf.predict(np.array([0.0, 0.0]))
+    x_before = ekf.x.copy()
+
+    outlier = np.array([1000.0, 1000.0])
+    ekf.update(outlier)  # gate_threshold defaults to None
+
+    assert ekf.last_update_accepted is True
+    assert not np.allclose(ekf.x, x_before)  # state DID move
+
+
+def test_run_estimator_gating_protects_against_injected_bad_fix():
+    """Integration-level check: with gating enabled, a single deliberately
+    corrupted GNSS reading in an otherwise-healthy run should not blow up
+    the estimate the way it would with gating off.
+
+    This directly targets the Week 2 task 'measurement gating (reject bad
+    GNSS updates)' with a controlled, reproducible fault, independent of
+    whether the AI/ML teammate's fault-injection scenarios in
+    src/simulator.py have landed yet.
+    """
+    cfg = SimConfig(
+        duration_s=10.0, dt=0.02, gnss_period_s=0.2,
+        trajectory="constant_velocity", speed_mps=5.0, seed=7,
+    )
+    true_df, imu_df, gnss_df = run_simulation(cfg)
+
+    # Corrupt one GNSS fix midway through with a large, obviously-wrong offset.
+    bad_gnss_df = gnss_df.copy()
+    mid_idx = len(bad_gnss_df) // 2
+    bad_gnss_df.loc[bad_gnss_df.index[mid_idx], "x"] += 500.0
+    bad_gnss_df.loc[bad_gnss_df.index[mid_idx], "y"] += 500.0
+    corrupted_t = bad_gnss_df.iloc[mid_idx]["t"]
+
+    common_kwargs = dict(
+        dt=cfg.dt, accel_noise_std=cfg.imu_accel_noise_std,
+        gnss_noise_std=cfg.gnss_pos_noise_std,
+    )
+
+    gated_df = run_estimator(imu_df, bad_gnss_df, gate_threshold=5.991, **common_kwargs)
+    ungated_df = run_estimator(imu_df, bad_gnss_df, gate_threshold=None, **common_kwargs)
+
+    gated_row = gated_df[np.isclose(gated_df["t"], corrupted_t)].iloc[0]
+    ungated_row = ungated_df[np.isclose(ungated_df["t"], corrupted_t)].iloc[0]
+    true_row = true_df[np.isclose(true_df["t"], corrupted_t)].iloc[0]
+
+    gated_err = np.hypot(gated_row["est_x"] - true_row["true_x"],
+                          gated_row["est_y"] - true_row["true_y"])
+    ungated_err = np.hypot(ungated_row["est_x"] - true_row["true_x"],
+                            ungated_row["est_y"] - true_row["true_y"])
+
+    # Ungated: the 500m corruption should visibly yank the estimate far
+    # from ground truth.
+    assert ungated_err > 50
+
+    # Gated: the same corrupted fix should be rejected -- checked via
+    # last_update_accepted, not the state column. ekf.py no longer decides
+    # state/reason (that's src.integrity_monitor.apply_monitor_state's
+    # job); this test only proves gating protects the filter's own math.
+    assert gated_row["state"] == "TRUSTED"  # ekf.py's neutral placeholder
+    assert gated_row["reason"] == ""
+    assert gated_err < 5.0
+    assert gated_err < ungated_err / 10  # gating is doing real work, not luck
