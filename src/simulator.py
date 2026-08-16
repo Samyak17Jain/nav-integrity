@@ -69,11 +69,24 @@ def simulate_imu(true_df: pd.DataFrame, cfg: SimConfig, rng: np.random.Generator
     ax = ax_true + rng.normal(0, cfg.imu_accel_noise_std, size=len(ax_true))
     ay = ay_true + rng.normal(0, cfg.imu_accel_noise_std, size=len(ay_true))
 
+    if cfg.fault_type == "imu_bias_drift" and cfg.fault_onset_time is not None and cfg.fault_duration is not None:
+        fault_start = float(cfg.fault_onset_time)
+        fault_end = fault_start + float(cfg.fault_duration)
+        mask = (true_df["t"].values >= fault_start) & (true_df["t"].values < fault_end)
+        drift = np.linspace(0.0, 1.5, np.count_nonzero(mask))
+        ax[mask] = ax[mask] + drift
+        ay[mask] = ay[mask] + 0.5 * drift
+
     return pd.DataFrame({"t": true_df["t"].values, "ax": ax, "ay": ay})
 
 
 def simulate_gnss(true_df: pd.DataFrame, cfg: SimConfig, rng: np.random.Generator) -> pd.DataFrame:
-    """Downsample true position to GNSS rate and add noise."""
+    """Downsample true position to GNSS rate and add noise.
+
+    This simulator owns the realistic sensor timing fault patterns. The integrity
+    monitor interprets the resulting valid/fresh fix stream; the EKF remains
+    responsible only for the math itself.
+    """
     step = max(1, int(round(cfg.gnss_period_s / cfg.dt)))
     sampled = true_df.iloc[::step].copy()
 
@@ -81,11 +94,34 @@ def simulate_gnss(true_df: pd.DataFrame, cfg: SimConfig, rng: np.random.Generato
     x_noisy = sampled["true_x"].values + rng.normal(0, cfg.gnss_pos_noise_std, size=n)
     y_noisy = sampled["true_y"].values + rng.normal(0, cfg.gnss_pos_noise_std, size=n)
 
+    valid = np.ones(n, dtype=bool)
+    if cfg.fault_type == "gnss_dropout" and cfg.fault_onset_time is not None and cfg.fault_duration is not None:
+        fault_start = float(cfg.fault_onset_time)
+        fault_end = fault_start + float(cfg.fault_duration)
+        valid[(sampled["t"].values >= fault_start) & (sampled["t"].values < fault_end)] = False
+    elif cfg.fault_type == "gnss_jump" and cfg.fault_onset_time is not None and cfg.fault_duration is not None:
+        fault_start = float(cfg.fault_onset_time)
+        fault_end = fault_start + float(cfg.fault_duration)
+        jump_mask = (sampled["t"].values >= fault_start) & (sampled["t"].values < fault_end)
+        x_noisy[jump_mask] = x_noisy[jump_mask] + 5.0
+        y_noisy[jump_mask] = y_noisy[jump_mask] + 5.0
+    elif cfg.fault_type == "gnss_timing_error" and cfg.fault_onset_time is not None and cfg.fault_duration is not None:
+        fault_start = float(cfg.fault_onset_time)
+        fault_end = fault_start + float(cfg.fault_duration)
+        timing_mask = (sampled["t"].values >= fault_start) & (sampled["t"].values < fault_end)
+
+        # Simulate a realistic sensor timing fault: the GNSS receiver reports a
+        # valid measurement but with stale timing, so the fix is no longer fresh
+        # enough to trust. The monitor is responsible for using this validity
+        # flag as a freshness signal rather than assuming packet existence equals
+        # validity.
+        valid[timing_mask] = False
+
     return pd.DataFrame({
         "t": sampled["t"].values,
         "x": x_noisy,
         "y": y_noisy,
-        "valid": True,
+        "valid": valid,
         "hdop": 1.0,
         "sat_count": 12,
     })

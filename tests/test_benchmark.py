@@ -6,6 +6,7 @@ import pandas as pd
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.benchmark import _latest_run_per_scenario, build_benchmark_table, compute_detection_metrics
+from src.integrity_monitor import apply_monitor_state, evaluate_state
 from src.runner import run_experiment
 
 
@@ -113,3 +114,25 @@ def test_compute_detection_metrics_missing_state_column_returns_none():
         "false_alarm": None,
         "recovery_time_s": None,
     }
+
+
+def test_evaluate_state_marks_missing_gnss_and_high_innovation():
+    assert evaluate_state(has_gnss=False, innovation_norm=None) == "LOST"
+    assert evaluate_state(has_gnss=True, innovation_norm=6.0) == "DEGRADED"
+    assert evaluate_state(has_gnss=True, innovation_norm=20.0) == "UNTRUSTED"
+
+
+def test_apply_monitor_state_assigns_trust_levels_from_estimate_rows():
+    estimate_df = pd.DataFrame({
+        "t": [0.0, 0.2, 0.4],
+        "innovation_norm": [1.0, 7.0, float("nan")],
+        "state": ["TRUSTED", "TRUSTED", "TRUSTED"],
+    })
+    gnss_df = pd.DataFrame({
+        "t": [0.0, 0.2, 0.4],
+        "valid": [True, True, False],
+    })
+
+    monitored = apply_monitor_state(estimate_df, gnss_df)
+
+    assert monitored["state"].tolist() == ["TRUSTED", "DEGRADED", "TRUSTED"]
