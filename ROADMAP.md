@@ -46,7 +46,7 @@ contract and the future hardware boundary from real software requirements.
 
 ### Week 2
 - [ ] Add realistic sensor timing errors to fault scenarios (with Person A)
-- [ ] Add sensor dropout/data-loss behavior definition
+- [x] Add sensor dropout/data-loss behavior definition — `docs/sensor_dropout_behavior.md` (`60cc46e`): missing-sample/gap/stale/invalid/duplicate/out-of-order/clock-reset policy, stream-health interface, recovery behavior. Thresholds marked TBD pending PX4 SITL measurements.
 - [x] `docs/hw_sw_partition_v0.md` — candidate hardware/software split.
       Full v0 done (`6d1a75c`): candidate selected (Timestamp and
       Stream-Health Monitor), I/O signals, timing/numerical requirements,
@@ -54,7 +54,7 @@ contract and the future hardware boundary from real software requirements.
       Note: proposes `src/integrity_observer/conversions.py` as the
       conversion module path — new package structure, confirm with H
       before Week 3 adapter work depends on it.
-- [x] Identify high-rate deterministic operations (timestamping, FIFO, innovation calc, thresholding, state machine) — covered in the same doc's function inventory (§7) and candidate list (§8.2)
+- [x] Identify high-rate deterministic operations (timestamping, FIFO, innovation calc, thresholding, state machine) — covered in the partition doc's function inventory (§7/§8.2), and now a full dedicated doc: `docs/high_rate_deterministic_operations.md` (`60cc46e`), per-operation hardware-suitability breakdown confirming Timestamp and Stream-Health Monitor as the first candidate
 
 ### Week 3
 - [ ] Map PX4 ULog fields to future hardware inputs
