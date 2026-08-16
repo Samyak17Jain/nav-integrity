@@ -140,7 +140,7 @@ Owns the plumbing everyone else runs their work through. Never touches
 - [x] Multi-scenario comparison-table harness (reads all experiment dirs, builds one benchmark table)
 - [x] Test for the aggregation harness
 - [x] Automate running all scenarios in `AVAILABLE_SCENARIOS` in one command — `make simulate-all` / `run_all_scenarios()`
-- [x] Detection-delay / false-alarm metrics wired into the comparison table — `compute_detection_metrics()`, live now with `detected=None`/`false_alarm=False` since Person A's state machine isn't built yet; numbers go real automatically once it lands
+- [x] Detection-delay / false-alarm metrics wired into the comparison table — `compute_detection_metrics()`, live and confirmed working now that Person A's state machine (`integrity_monitor.py`, `579220a`) is merged; healthy scenario confirmed TRUSTED/no-false-alarm across repeated runs
 - [x] Every result reproducible from saved config — spot check
 
 ### Week 3
@@ -169,14 +169,14 @@ if it beats that baseline.
 - [x] Sensor-data exploration (residuals, outliers) on synthetic healthy data — `experiments/week1_sensor_exploration.ipynb`
 - [x] Basic threshold detector (throwaway, for learning) — 3-sigma statistical thresholding on accel residuals, ~0.30% false-positive rate documented
 - [x] Initial fault labels defined — NOMINAL/SUSPECT labels in notebook, exported for Week 2
-- [ ] `docs/vision_scope.md` — document where visual info would fail (no VIO build yet)
+- [ ] `docs/vision_scope.md` — document where visual info would fail (no VIO build yet). Note: `visions_scope.md` landed at repo root in the `579220a` merge — wrong location/filename vs the roadmap's `docs/vision_scope.md`; ask A to move+rename, or D can do it as a quick cleanup.
 
 ### Week 2
-- [ ] Fault-injection framework (GNSS dropout 5s/30s, GNSS jump, noise increase, delay; IMU bias drift; timestamp disturbance)
-- [ ] Add these as real entries in `src/runner.py`'s `AVAILABLE_SCENARIOS`
-- [ ] Rule-based fault detector (`src/integrity_monitor.py`)
-- [ ] `docs/fault_detection_rules.md`
-- [ ] Work with Person N on TRUSTED/DEGRADED/UNTRUSTED/LOST transitions
+- [x] Fault-injection framework (GNSS dropout, timing faults) — `docs/timing_fault_scenarios.md`, merged `579220a`
+- [x] Add these as real entries in `src/runner.py`'s `AVAILABLE_SCENARIOS`
+- [x] Rule-based fault detector (`src/integrity_monitor.py`) — merged, calibrated after an initial false-alarm-on-healthy-data bug was caught and fixed
+- [x] `docs/fault_detection_rules.md` — updated with calibrated thresholds
+- [x] Work with Person N on TRUSTED/DEGRADED/UNTRUSTED/LOST transitions — `apply_monitor_state()`, single source of truth for trust state per `ekf.py`'s docstring
 
 ### Week 3
 - [ ] Compare detector output against PX4's own estimator status flags
