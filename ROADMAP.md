@@ -160,9 +160,9 @@ with deep learning — rule-based/statistical baseline first, justify ML only
 if it beats that baseline.
 
 ### Week 1
-- [ ] Sensor-data exploration (residuals, outliers) on synthetic healthy data
-- [ ] Basic threshold detector (throwaway, for learning)
-- [ ] Initial fault labels defined
+- [x] Sensor-data exploration (residuals, outliers) on synthetic healthy data — `experiments/week1_sensor_exploration.ipynb`
+- [x] Basic threshold detector (throwaway, for learning) — 3-sigma statistical thresholding on accel residuals, ~0.30% false-positive rate documented
+- [x] Initial fault labels defined — NOMINAL/SUSPECT labels in notebook, exported for Week 2
 - [ ] `docs/vision_scope.md` — document where visual info would fail (no VIO build yet)
 
 ### Week 2
