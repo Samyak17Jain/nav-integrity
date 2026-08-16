@@ -21,13 +21,13 @@ This is the strongest failure mode because the filter loses the correction updat
 
 ### 2. Innovation threshold
 
-When GNSS is valid, use the normalized innovation squared from the EKF update step.
+When GNSS is valid, use the normalized innovation squared (NIS) from the EKF update step.
 
-- NIS < 6.0: TRUSTED
-- 6.0 <= NIS < 20.0: DEGRADED
-- NIS >= 20.0: UNTRUSTED
+- NIS < 15.0: TRUSTED
+- 15.0 <= NIS < 30.0: DEGRADED
+- NIS >= 30.0: UNTRUSTED
 
-These thresholds are intentionally straightforward and conservative. They provide a clear Week 2 baseline for comparison and tuning.
+These thresholds are calibrated to avoid false alarms in healthy scenarios (where nominal EKF noise can produce NIS values up to ~11). They provide a clear Week 2 baseline for comparison and tuning before considering adaptive or ML-based methods.
 
 ### 3. GNSS jump
 
