@@ -11,8 +11,8 @@ from src.runner import (
 )
 
 
-def test_scenario_registry_starts_with_healthy_only():
-    assert list_scenarios() == ["healthy"]
+def test_scenario_registry_starts_with_week2_fault_cases():
+    assert list_scenarios() == ["gnss_dropout_5s", "gnss_jump_5m", "healthy", "imu_bias_drift_10s"]
 
 
 def test_experiment_config_preserves_scenario_metadata():
@@ -57,11 +57,26 @@ def test_run_all_scenarios_runs_every_registered_scenario(tmp_path):
     results = run_all_scenarios(output_root=str(tmp_path))
 
     assert set(results.keys()) == set(list_scenarios())
-    assert set(results.keys()) == {"healthy"}  # today; grows automatically with the registry
+    assert set(results.keys()) == {"gnss_dropout_5s", "gnss_jump_5m", "healthy", "imu_bias_drift_10s"}
 
     for name, (exp_dir, _, _, _, metrics) in results.items():
         assert os.path.isdir(exp_dir)
         assert "rmse_pos_m" in metrics
+
+
+def test_gnss_dropout_scenario_is_registered_and_runs():
+    assert "gnss_dropout_5s" in list_scenarios()
+    assert "gnss_jump_5m" in list_scenarios()
+    assert "imu_bias_drift_10s" in list_scenarios()
+
+    exp_dir, _, _, _, metrics = run_experiment(
+        scenario_name="gnss_dropout_5s",
+        output_root="experiments",
+        experiment_id="test_gnss_dropout_5s",
+    )
+
+    assert os.path.isdir(exp_dir)
+    assert "rmse_pos_m" in metrics
 
 
 def test_run_all_scenarios_writes_standard_contract_for_each(tmp_path):

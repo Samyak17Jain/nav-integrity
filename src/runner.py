@@ -17,6 +17,7 @@ import pandas as pd
 
 from src.data_io import save_experiment
 from src.ekf import run_estimator
+from src.integrity_monitor import apply_monitor_state
 from src.metrics import compute_error_metrics, plot_experiment
 from src.simulator import SimConfig, run_simulation
 
@@ -48,7 +49,73 @@ AVAILABLE_SCENARIOS: dict[str, Scenario] = {
                 "duration_s": None,
             }
         },
-    )
+    ),
+    "gnss_dropout_5s": Scenario(
+        name="gnss_dropout_5s",
+        sim_config=SimConfig(
+            duration_s=60.0,
+            dt=0.02,
+            gnss_period_s=0.2,
+            trajectory="constant_velocity",
+            speed_mps=5.0,
+            seed=42,
+            fault_type="gnss_dropout",
+            fault_onset_time=10.0,
+            fault_duration=5.0,
+        ),
+        description="GNSS signal drops out for 5 seconds mid-run.",
+        metadata={
+            "fault": {
+                "type": "gnss_dropout",
+                "onset_time_s": 10.0,
+                "duration_s": 5.0,
+            }
+        },
+    ),
+    "gnss_jump_5m": Scenario(
+        name="gnss_jump_5m",
+        sim_config=SimConfig(
+            duration_s=60.0,
+            dt=0.02,
+            gnss_period_s=0.2,
+            trajectory="constant_velocity",
+            speed_mps=5.0,
+            seed=42,
+            fault_type="gnss_jump",
+            fault_onset_time=15.0,
+            fault_duration=1.0,
+        ),
+        description="GNSS position jumps by 5 metres for a short window.",
+        metadata={
+            "fault": {
+                "type": "gnss_jump",
+                "onset_time_s": 15.0,
+                "duration_s": 1.0,
+            }
+        },
+    ),
+    "imu_bias_drift_10s": Scenario(
+        name="imu_bias_drift_10s",
+        sim_config=SimConfig(
+            duration_s=60.0,
+            dt=0.02,
+            gnss_period_s=0.2,
+            trajectory="constant_velocity",
+            speed_mps=5.0,
+            seed=42,
+            fault_type="imu_bias_drift",
+            fault_onset_time=20.0,
+            fault_duration=10.0,
+        ),
+        description="Accelerometer bias drifts over 10 seconds.",
+        metadata={
+            "fault": {
+                "type": "imu_bias_drift",
+                "onset_time_s": 20.0,
+                "duration_s": 10.0,
+            }
+        },
+    ),
 }
 
 
@@ -107,6 +174,7 @@ def _run_pipeline(
     true_df, imu_df, gnss_df = run_simulation(cfg)
     raw_df = pd.merge(true_df, imu_df, on="t", how="inner")
     estimate_df = run_estimator(imu_df, gnss_df, dt=cfg.dt)
+    estimate_df = apply_monitor_state(estimate_df, gnss_df)
     metrics = compute_error_metrics(raw_df, estimate_df)
 
     exp_dir = os.path.join(output_root, experiment_id)

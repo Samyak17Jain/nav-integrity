@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.ekf import EKF, run_estimator
 from src.metrics import compute_error_metrics
-from src.simulator import SimConfig, run_simulation
+from src.simulator import SimConfig, generate_true_trajectory, run_simulation, simulate_gnss
 
 DEFAULT_ACCEL_NOISE_STD = 0.05
 DEFAULT_GNSS_NOISE_STD = 1.5
@@ -128,6 +128,29 @@ def test_update_returns_finite_nis():
     nis = ekf.update(np.array([1.0, 1.0]))
     assert np.isfinite(nis)
     assert nis >= 0
+
+
+def test_simulate_gnss_timing_error_marks_fix_stale_during_fault_window():
+    cfg = SimConfig(
+        duration_s=2.0,
+        dt=0.02,
+        gnss_period_s=0.2,
+        trajectory="constant_velocity",
+        speed_mps=5.0,
+        seed=42,
+        fault_type="gnss_timing_error",
+        fault_onset_time=0.6,
+        fault_duration=0.8,
+    )
+    true_df = generate_true_trajectory(cfg)
+    rng = np.random.default_rng(cfg.seed)
+
+    gnss_df = simulate_gnss(true_df, cfg, rng)
+
+    fault_rows = gnss_df[(gnss_df["t"] >= 0.6) & (gnss_df["t"] < 1.4)]
+    assert not fault_rows.empty
+    assert bool(fault_rows["valid"].all()) is False
+    assert (gnss_df["t"].diff().dropna() > 0.0).all()
 
 
 # ---------------------------------------------------------------------
