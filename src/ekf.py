@@ -121,6 +121,7 @@ class EKF:
             [0, 0, 0, 0, 1, 0],
             [0, 0, 0, 0, 0, 1],
         ])
+
         B = np.array([
             [0.5 * dt**2, 0],
             [0, 0.5 * dt**2],
@@ -129,60 +130,67 @@ class EKF:
             [0, 0],
             [0, 0],
         ])
+
         return F, B
 
-    def predict(self, a_measured: np.ndarray, dt: float | None = None) -> np.ndarray:
+    def predict(
+        self,
+        a_measured: np.ndarray,
+        dt: float | None = None,
+    ) -> np.ndarray:
         """Propagate state and covariance using a raw (bias-uncorrected)
         accel reading [ax, ay]."""
         dt = self.dt if dt is None else dt
         a_measured = np.asarray(a_measured, dtype=float)
+
         F, B = self._F_B(dt)
+
         self.x = F @ self.x + B @ a_measured
         self.P = F @ self.P @ F.T + self.Q
+
         return self.x.copy()
 
-    def update(self, z: np.ndarray, gate_threshold: float | None = None) -> float:
+    def update(
+        self,
+        z: np.ndarray,
+        gate_threshold: float | None = None,
+    ) -> float:
         """GNSS position update [x, y]. Returns normalized innovation
-        squared (NIS) -- same return contract as the Week 0 placeholder,
-        unchanged so existing callers/tests are unaffected.
+        squared (NIS).
 
         gate_threshold : optional chi-square NIS threshold for measurement
-            gating (Week 2). When None (default), behavior is identical to
-            before -- every reading is accepted, matching Week 1. When set,
-            a reading whose NIS exceeds the threshold is treated as an
-            outlier: the correction is skipped (x, P left untouched) so a
-            single bad GNSS fix can't yank the state off course.
-
-            For a 2D position measurement (2 DOF), 5.991 is the chi-square
-            critical value at 95% confidence -- readings this unlikely
-            under the filter's own uncertainty are rejected rather than
-            blended in.
-
-        Sets self.last_nis and self.last_update_accepted as a side effect,
-        for callers (run_estimator) that need the accept/reject outcome
-        without changing this method's return type.
+            gating. When set, a reading whose NIS exceeds the threshold is
+            rejected and the state/covariance are left unchanged.
         """
         z = np.asarray(z, dtype=float)
+
         y = z - self.H @ self.x
         S = self.H @ self.P @ self.H.T + self.R
         S_inv = np.linalg.inv(S)
+
         nis = float(y.T @ S_inv @ y)
 
         self.last_nis = nis
 
         if gate_threshold is not None and nis > gate_threshold:
-            # Reject: leave x, P unchanged. Uncertainty still grows on the
-            # next predict() as normal -- we're not pretending this GNSS
-            # fix didn't happen for free, just declining to trust it.
             self.last_update_accepted = False
             return nis
 
         K = self.P @ self.H.T @ S_inv
+
         self.x = self.x + K @ y
+
         identity = np.eye(6)
-        self.P = (identity - K @ self.H) @ self.P @ (identity - K @ self.H).T + K @ self.R @ K.T
+
+        self.P = (
+            (identity - K @ self.H)
+            @ self.P
+            @ (identity - K @ self.H).T
+            + K @ self.R @ K.T
+        )
 
         self.last_update_accepted = True
+
         return nis
 
     @property
@@ -206,47 +214,46 @@ def run_estimator(
     gnss_noise_std: float = 1.5,
     bias_noise_std: float = 0.01,
     gate_threshold: float | None = None,
+    gnss_match_tolerance: float | None = None,
 ) -> pd.DataFrame:
-    """Run the EKF over the IMU-rate timeline, applying GNSS updates when
-    available. Signature-compatible with the Week 0 SimpleEKF placeholder,
-    so src/runner.py calls this with no changes required -- gate_threshold
-    is a new keyword with a default, not a required positional change.
+    """Run the EKF over the IMU-rate timeline.
 
-    The noise-std kwargs default to the "healthy" scenario's values in
-    SimConfig; pass explicit values matching a scenario's actual
-    configured noise if running something else (Week 2 fault scenarios
-    will need this, since fault injection generally changes the effective
-    noise/bias profile).
+    GNSS measurements are matched to the nearest IMU timestamp using
+    pandas.merge_asof(). This is necessary for real PX4 data because the
+    IMU and GNSS streams run at different rates and their timestamps will
+    generally not be exactly equal.
 
-    gate_threshold : chi-square NIS threshold for measurement gating (Week
-        2). Defaults to None (gating OFF), reproducing exact Week 1
-        behavior -- every GNSS reading accepted unconditionally. This is
-        deliberate, not a placeholder: gating on by default broke the
-        healthy-scenario error targets, because the cold-start transient
-        (filter starts at v=0, true trajectory starts at 5 m/s) produces
-        large, *legitimate* innovations early on -- exactly the
-        corrections the filter needs most. A naive threshold rejects
-        those as "outliers" and the filter takes even longer to converge.
-        Pass CHI2_95_2DOF (or another explicit threshold) for scenarios
-        that actually test gating against a genuine bad-GNSS fault, not
-        as a default for every run.
+    Parameters
+    ----------
+    imu_df : DataFrame
+        Must contain t, ax, ay.
 
-    state / reason columns: this file only protects the filter's own
-    math -- gating still rejects a bad GNSS reading from corrupting x/P
-    when gate_threshold is set. It does NOT decide the trust label
-    anymore. state/reason are emitted as a neutral "TRUSTED"/"" default
-    and are expected to be overwritten by
-    src.integrity_monitor.apply_monitor_state(estimate_df, gnss_df),
-    which is the single source of truth for trust state (timeout-window
-    GNSS liveness + NIS thresholds -- see that module). ekf.py deciding
-    state independently, alongside integrity_monitor.py, was flagged as
-    a two-writers-one-column risk and removed for that reason.
+    gnss_df : DataFrame
+        Must contain t, x, y.
 
-    Adds est_bax / est_bay columns beyond the EstimateResult schema in
-    data_io.py -- extra columns are ignored by anything that reads only
-    est_x/est_y/est_vx/est_vy, so this is additive and doesn't break the
-    save/load contract.
+    dt : float
+        Nominal IMU timestep in seconds.
+
+    gnss_match_tolerance : float, optional
+        Maximum allowed absolute timestamp difference between a GNSS
+        measurement and an IMU sample.
+
+        Defaults to dt / 2. This means a GNSS measurement is matched to
+        whichever IMU sample is closest, provided that sample is within
+        half an IMU period.
+
+        On synthetic data, where timestamps share the same grid, this
+        reproduces the old exact-match behavior.
+
+        On real PX4 data, IMU and GNSS timestamps are independent, so
+        nearest-neighbor matching is required.
+
+    state / reason:
+        ekf.py does not decide the integrity state. These columns are
+        neutral placeholders and are expected to be overwritten by
+        src.integrity_monitor.apply_monitor_state().
     """
+
     ekf = EKF(
         dt=dt,
         accel_noise_std=accel_noise_std,
@@ -254,24 +261,92 @@ def run_estimator(
         bias_noise_std=bias_noise_std,
     )
 
-    gnss_times = set(np.round(gnss_df["t"].values, 6))
+    if gnss_match_tolerance is None:
+        gnss_match_tolerance = dt / 2
+
+    # -----------------------------------------------------------------
+    # GNSS -> IMU timestamp matching
+    # -----------------------------------------------------------------
+    #
+    # Keep the original IMU row number so that after merge_asof() we can
+    # directly identify which IMU iteration should receive each GNSS
+    # update.
+    #
+    # This avoids exact floating-point timestamp equality, which is not
+    # valid for independent real sensor clocks.
+    # -----------------------------------------------------------------
+
+    imu_sorted = imu_df.reset_index(drop=True)
+
+    imu_key_df = pd.DataFrame({
+        "t": imu_sorted["t"].to_numpy(),
+        "imu_row": imu_sorted.index.to_numpy(),
+    }).sort_values("t")
+
+    gnss_sorted = gnss_df.sort_values("t").reset_index(drop=True)
+
+    matched = pd.merge_asof(
+        gnss_sorted,
+        imu_key_df,
+        on="t",
+        direction="nearest",
+        tolerance=gnss_match_tolerance,
+    )
+
+    # GNSS measurements for which no IMU sample exists within tolerance
+    # are not used.
+    matched = matched.dropna(subset=["imu_row"]).copy()
+
+    if not matched.empty:
+        # Calculate the actual time difference between the matched GNSS
+        # sample and IMU sample.
+        imu_times = (
+            imu_key_df
+            .set_index("imu_row")["t"]
+            .reindex(matched["imu_row"].astype(int))
+            .to_numpy()
+        )
+
+        matched["dt_abs"] = np.abs(matched["t"].to_numpy() - imu_times)
+
+        # If multiple GNSS readings map to the same IMU row, keep only the
+        # closest GNSS reading.
+        matched = (
+            matched
+            .sort_values("dt_abs")
+            .drop_duplicates(subset="imu_row", keep="first")
+        )
+
+    # Map IMU row -> GNSS position.
     gnss_lookup = {
-        round(t, 6): (x, y) for t, x, y in zip(gnss_df["t"], gnss_df["x"], gnss_df["y"])
+        int(row.imu_row): (row.x, row.y)
+        for row in matched.itertuples()
     }
 
+    # -----------------------------------------------------------------
+    # EKF loop
+    # -----------------------------------------------------------------
+
     results = []
-    for t, ax, ay in zip(imu_df["t"].values, imu_df["ax"].values, imu_df["ay"].values):
+
+    for i, (t, ax, ay) in enumerate(
+        zip(
+            imu_df["t"].values,
+            imu_df["ax"].values,
+            imu_df["ay"].values,
+        )
+    ):
         ekf.predict(np.array([ax, ay]))
 
         innovation_norm = np.nan
 
-        t_key = round(t, 6)
-        if t_key in gnss_times:
-            x, y = gnss_lookup[t_key]
-            innovation_norm = ekf.update(np.array([x, y]), gate_threshold=gate_threshold)
-            # ekf.last_update_accepted is still available here (e.g. for
-            # debugging/logging) but is deliberately not translated into
-            # state/reason -- that decision belongs to integrity_monitor.py.
+        if i in gnss_lookup:
+            x, y = gnss_lookup[i]
+
+            innovation_norm = ekf.update(
+                np.array([x, y]),
+                gate_threshold=gate_threshold,
+            )
 
         results.append({
             "t": t,
@@ -283,9 +358,8 @@ def run_estimator(
             "est_bay": ekf.x[5],
             "cov_trace": float(np.trace(ekf.P)),
             "innovation_norm": innovation_norm,
-            "state": "TRUSTED",   # placeholder -- overwritten by
-                                   # integrity_monitor.apply_monitor_state()
-            "reason": "",          # in the pipeline; not decided here.
+            "state": "TRUSTED",
+            "reason": "",
         })
 
     return pd.DataFrame(results)
