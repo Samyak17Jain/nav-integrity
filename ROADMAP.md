@@ -38,14 +38,14 @@ contract and the future hardware boundary from real software requirements.
 - [x] `docs/sensor_contract.md` — units, axes, expected IMU/GNSS rates
 - [x] `docs/coordinate_frames.md`
 - [x] `docs/timestamp_contract.md`
-- [ ] `docs/data_rate_budget.md` (coordinate with Person D, who has a first pass)
+- [x] `docs/data_rate_budget.md` (coordinate with Person D, who has a first pass) — updated `6d7ecf3` with full measured healthy-scenario rates: IMU 50Hz/GNSS 5Hz confirmed, storage/binary-payload sizing, provisional 110 tx/s throughput requirement. PX4 SITL validation still marked pending (correctly, since no real PX4 data exists yet).
 - [ ] Study estimator inputs/outputs with Person N
 - [x] ~~BLOCKER: resolve ENU-vs-NED conflict~~ — resolved, team decided
       NED (x=north, y=east), `src/data_io.py`/`metrics.py` updated to match
       `coordinate_frames.md`. Clear for Person N to build the real EKF.
 
 ### Week 2
-- [ ] Add realistic sensor timing errors to fault scenarios (with Person A)
+- [x] Add realistic sensor timing errors to fault scenarios (with Person A) — merged `051e20b`. 7 real scenarios live in `AVAILABLE_SCENARIOS` (`gnss_delay_200ms`, `gnss_dropout_5s`, `gnss_jump_5m`, `gnss_stale_fix_10s`, `gnss_timing_jitter_10ms`, `imu_bias_drift_10s`, `healthy`), verified: dropout/jump/stale/bias-drift all correctly `detected=True`, healthy stays `false_alarm=False`, delay/jitter not yet detected (may need threshold tuning). Note: `docs/timing_fault_scenarios.md`'s status table still says "Draft"/all rows "Open" — doc text lags the actual implementation, worth asking H/A to sync it.
 - [x] Add sensor dropout/data-loss behavior definition — `docs/sensor_dropout_behavior.md` (`60cc46e`): missing-sample/gap/stale/invalid/duplicate/out-of-order/clock-reset policy, stream-health interface, recovery behavior. Thresholds marked TBD pending PX4 SITL measurements.
 - [x] `docs/hw_sw_partition_v0.md` — candidate hardware/software split.
       Full v0 done (`6d1a75c`): candidate selected (Timestamp and
