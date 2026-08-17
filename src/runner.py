@@ -116,6 +116,72 @@ AVAILABLE_SCENARIOS: dict[str, Scenario] = {
             }
         },
     ),
+    "gnss_timing_jitter_10ms": Scenario(
+        name="gnss_timing_jitter_10ms",
+        sim_config=SimConfig(
+            duration_s=60.0,
+            dt=0.02,
+            gnss_period_s=0.2,
+            trajectory="constant_velocity",
+            speed_mps=5.0,
+            seed=42,
+            fault_type="gnss_timing_jitter",
+            fault_onset_time=15.0,
+            fault_duration=10.0,
+        ),
+        description="Small GNSS timestamp jitter (±10ms) for 10 seconds.",
+        metadata={
+            "fault": {
+                "type": "gnss_timing_jitter",
+                "onset_time_s": 15.0,
+                "duration_s": 10.0,
+            }
+        },
+    ),
+    "gnss_delay_200ms": Scenario(
+        name="gnss_delay_200ms",
+        sim_config=SimConfig(
+            duration_s=60.0,
+            dt=0.02,
+            gnss_period_s=0.2,
+            trajectory="constant_velocity",
+            speed_mps=5.0,
+            seed=42,
+            fault_type="gnss_delay",
+            fault_onset_time=20.0,
+            fault_duration=10.0,
+        ),
+        description="GNSS measurement arrival delayed 100-300ms for 10 seconds.",
+        metadata={
+            "fault": {
+                "type": "gnss_delay",
+                "onset_time_s": 20.0,
+                "duration_s": 10.0,
+            }
+        },
+    ),
+    "gnss_stale_fix_10s": Scenario(
+        name="gnss_stale_fix_10s",
+        sim_config=SimConfig(
+            duration_s=60.0,
+            dt=0.02,
+            gnss_period_s=0.2,
+            trajectory="constant_velocity",
+            speed_mps=5.0,
+            seed=42,
+            fault_type="gnss_timing_error",
+            fault_onset_time=25.0,
+            fault_duration=10.0,
+        ),
+        description="GNSS fix becomes stale (timing error marks valid=False).",
+        metadata={
+            "fault": {
+                "type": "gnss_timing_error",
+                "onset_time_s": 25.0,
+                "duration_s": 10.0,
+            }
+        },
+    ),
 }
 
 
