@@ -144,9 +144,9 @@ Owns the plumbing everyone else runs their work through. Never touches
 - [x] Every result reproducible from saved config — spot check
 
 ### Week 3
-- [ ] PX4 SITL launch scripted
-- [ ] ULog download/parse (`pyulog`)
-- [ ] ULog-to-internal-schema converter
+- [x] PX4 SITL launch — running via WSL2 + Ubuntu-24.04, `gz_x500` target (visual sim; `none_iris` also available for faster headless runs). Real logs generated (`07_15_53.ulg` 17MB, `07_18_49.ulg` 72MB).
+- [x] ULog download/parse (`pyulog`) — confirmed working via `scripts/inspect_ulog.py`/`inspect_ulog_fields.py`, real topic list captured in `docs/px4_measured_topics.md`
+- [x] ULog-to-internal-schema converter (stage 1 of 2) — `src/px4_adapter.py`, `4ec2eed`. Maps `sensor_combined`→`ImuSample`, `vehicle_gps_position`→`GnssSample`. 7 unit tests (fake ULog stub) + 1 live test verified passing against the real 72MB log via WSL. **Stage 2 (interfaces.py → data_io.py, incl. geodetic lat/lon→NE conversion) not yet built.**
 - [ ] Replay from ULog
 - [ ] Automate repeated SITL runs
 
