@@ -13,6 +13,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from src.data_io import save_experiment
@@ -20,6 +21,8 @@ from src.ekf import run_estimator
 from src.integrity_monitor import apply_monitor_state
 from src.metrics import compute_error_metrics, plot_experiment
 from src.simulator import SimConfig, run_simulation
+
+GROUNDTRUTH_TOPIC = "vehicle_local_position_groundtruth"
 
 
 @dataclass(frozen=True)
@@ -308,3 +311,122 @@ def run_all_scenarios(
     for name in list_scenarios():
         results[name] = run_experiment(scenario_name=name, output_root=output_root)
     return results
+
+
+def run_experiment_from_ulog(
+    ulog_path: str,
+    output_root: str = "experiments",
+    experiment_id: str | None = None,
+    groundtruth_topic: str = GROUNDTRUTH_TOPIC,
+) -> tuple[str, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, Any]]:
+    """Replay from ULog: run the real EKF pipeline against a real PX4
+    SITL log instead of a synthetic scenario, and write the exact same
+    experiment output contract _run_pipeline produces (config.json,
+    raw_data.csv, estimate.csv, metrics.json, gnss_data.csv,
+    trajectory_plot.png) - so a real-log run drops into the same
+    load_experiment()/benchmark-table tooling as any synthetic scenario.
+
+    This promotes scripts/run_real_pipeline.py (D, Week3) from a
+    standalone proof script into a first-class entry point, now that
+    Person N's merge_asof timestamp matching (e7a6802) makes
+    run_estimator() safe to call on real, independently-clocked streams.
+
+    groundtruth_topic defaults to the SITL-only simulated-truth topic.
+    Pass "vehicle_local_position" instead to compare against PX4's own
+    fused estimate rather than ground truth (Person N's open Week3 item,
+    "compare against PX4's own estimate") - same topic shape, same code
+    path, just a different reference to score against.
+
+    Requires pyulog; imported lazily so importing this module doesn't
+    require pyulog for callers who only run synthetic scenarios.
+    """
+    from pyulog import ULog
+
+    from src.px4_adapter import load_gnss_samples, load_imu_samples, load_local_position_df
+    from src.px4_conversion import (
+        common_t0_ns,
+        convert_gnss_samples,
+        convert_imu_samples,
+        gnss_measurements_to_df,
+        imu_measurements_to_df,
+    )
+
+    ulog = ULog(ulog_path)
+
+    # --- stage 1 + stage 2: ULog -> pipeline-facing DataFrames ---
+    imu_samples = load_imu_samples(ulog)
+    gnss_samples = load_gnss_samples(ulog)
+    t0_ns = common_t0_ns(imu_samples, gnss_samples)
+
+    imu_df = imu_measurements_to_df(convert_imu_samples(imu_samples, t0_ns=t0_ns))
+    gnss_df = gnss_measurements_to_df(convert_gnss_samples(gnss_samples, t0_ns=t0_ns))
+
+    # Measured, not assumed: real PX4 IMU rate (~244Hz) differs from the
+    # synthetic scenarios' fixed 50Hz, per scripts/run_real_pipeline.py.
+    dt = float(np.median(np.diff(imu_df["t"].to_numpy())))
+
+    # --- run the real estimator + trust-state machine on real data ---
+    estimate_df = run_estimator(imu_df, gnss_df, dt=dt)
+    estimate_df = apply_monitor_state(estimate_df, gnss_df)
+
+    # --- reference (ground truth or PX4's own estimate) ---
+    truth_df = load_local_position_df(
+        ulog, groundtruth_topic, t0_ns=t0_ns, include_velocity=True,
+    ).rename(columns={"x": "true_x", "y": "true_y", "vx": "true_vx", "vy": "true_vy"})
+
+    truth_dt = float(np.median(np.diff(truth_df["t"].to_numpy())))
+    match_tolerance = truth_dt / 2
+
+    # raw_df is anchored to the IMU's t grid (same grid estimate_df uses)
+    # so compute_error_metrics' inner join on t lines up exactly, mirroring
+    # the exact-match merge _run_pipeline does for synthetic data. Real
+    # ground truth/estimate streams don't share a timestamp grid, so
+    # nearest-match with a tolerance is required here, same reasoning as
+    # ekf.py's GNSS matching (e7a6802).
+    raw_df = pd.merge_asof(
+        imu_df.sort_values("t"),
+        truth_df.sort_values("t"),
+        on="t",
+        direction="nearest",
+        tolerance=match_tolerance,
+    ).dropna(subset=["true_x", "true_y"]).reset_index(drop=True)
+
+    if raw_df.empty:
+        raise ValueError(
+            f"No IMU rows matched to {groundtruth_topic!r} within "
+            f"{match_tolerance * 1000:.1f}ms tolerance - check the log "
+            "actually contains that topic (SITL-only for groundtruth)."
+        )
+
+    metrics = compute_error_metrics(raw_df, estimate_df)
+    metrics["n_estimate_rows"] = int(len(estimate_df))
+    metrics["n_matched_to_reference"] = int(len(raw_df))
+    metrics["reference_topic"] = groundtruth_topic
+
+    config_to_save = {
+        "scenario_name": experiment_id or "px4_replay",
+        "scenario_description": f"Replay of real PX4 SITL log: {os.path.basename(ulog_path)}",
+        "source_ulog_path": os.path.abspath(ulog_path),
+        "reference_topic": groundtruth_topic,
+        "measured_imu_dt_s": dt,
+        "n_imu_samples": int(len(imu_df)),
+        "n_gnss_samples": int(len(gnss_df)),
+    }
+
+    run_id = experiment_id or (
+        f"{datetime.now().strftime('%Y-%m-%d_%H%M%S')}_"
+        f"px4_replay_{os.path.splitext(os.path.basename(ulog_path))[0]}"
+    )
+    exp_dir = os.path.join(output_root, run_id)
+
+    save_experiment(
+        exp_dir,
+        config=config_to_save,
+        raw_df=raw_df,
+        estimate_df=estimate_df,
+        metrics=metrics,
+    )
+    gnss_df.to_csv(os.path.join(exp_dir, "gnss_data.csv"), index=False)
+    plot_experiment(raw_df, estimate_df, gnss_df, os.path.join(exp_dir, "trajectory_plot.png"))
+
+    return exp_dir, raw_df, gnss_df, estimate_df, metrics

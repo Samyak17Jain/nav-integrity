@@ -17,7 +17,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.runner import list_scenarios, run_all_scenarios, run_experiment
+from src.runner import list_scenarios, run_all_scenarios, run_experiment, run_experiment_from_ulog
 
 
 def main() -> None:
@@ -26,7 +26,27 @@ def main() -> None:
     parser.add_argument("--all", action="store_true", help="Run every scenario in AVAILABLE_SCENARIOS.")
     parser.add_argument("--output-root", default="experiments", help="Directory for experiment outputs.")
     parser.add_argument("--list", action="store_true", help="List available scenarios and exit.")
+    parser.add_argument(
+        "--ulog", default=None,
+        help="Replay a real PX4 .ulg log through the estimator instead of a synthetic scenario.",
+    )
+    parser.add_argument(
+        "--reference-topic", default="vehicle_local_position_groundtruth",
+        help="Topic to score the estimate against when using --ulog. "
+             "Use 'vehicle_local_position' to compare against PX4's own estimate instead of ground truth.",
+    )
     args = parser.parse_args()
+
+    if args.ulog:
+        exp_dir, _, _, _, metrics = run_experiment_from_ulog(
+            args.ulog,
+            output_root=args.output_root,
+            groundtruth_topic=args.reference_topic,
+        )
+        print(f"Saved experiment: {exp_dir}")
+        print("Metrics:")
+        print(json.dumps(metrics, indent=2))
+        return
 
     if args.list:
         for scenario_name in list_scenarios():

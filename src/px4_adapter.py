@@ -27,6 +27,9 @@ is not this module's concern.
 
 from __future__ import annotations
 
+import numpy as np
+import pandas as pd
+
 from src.interfaces import GnssSample, ImuSample
 
 IMU_TOPIC = "sensor_combined"
@@ -112,3 +115,65 @@ def _find_dataset(ulog, topic: str, instance: int):
         if d.name == topic and d.multi_id == instance:
             return d
     return None
+
+
+def load_local_position_df(
+    ulog,
+    topic: str,
+    t0_ns: int,
+    instance: int = 0,
+    require_valid: bool = True,
+    include_velocity: bool = False,
+) -> pd.DataFrame:
+    """Load a PX4 local-position-shaped topic (x/y already in local NED
+    metres, no geodetic conversion needed) into a (t, x, y) DataFrame with
+    t relative to t0_ns.
+
+    Covers both vehicle_local_position_groundtruth (SITL-only simulated
+    truth) and vehicle_local_position (PX4's own fused navigation
+    estimate) - both topics share this x/y/xy_valid field shape. This is
+    a REFERENCE loader for comparison purposes, not part of the sensor
+    ingestion pipeline (px4_adapter's ImuSample/GnssSample) - these
+    topics are not measurements our estimator consumes, they're what we
+    compare our estimator's output against.
+
+    require_valid=True (default) drops rows where PX4's own xy_valid
+    flag is 0 (e.g. before its EKF has converged at cold start) - doesn't
+    apply to groundtruth in practice since simulated truth is valid from
+    t=0, but the flag is filtered consistently for both topic types.
+
+    include_velocity=False (default) keeps the original (t, x, y) column
+    contract exactly - existing callers/tests are unaffected. When True,
+    adds vx/vy columns (needed by src.runner's ULog-replay path, which
+    computes velocity error the same way the synthetic pipeline does).
+    Both vehicle_local_position and vehicle_local_position_groundtruth
+    publish vx/vy; if a topic somehow lacks them, they're filled with
+    0.0 rather than raising, since velocity error would simply read as
+    unavailable/zero rather than break position-only callers.
+    """
+    dataset = _find_dataset(ulog, topic, instance)
+    if dataset is None:
+        raise ValueError(f"Topic {topic!r} (instance {instance}) not found in log")
+
+    data = dataset.data
+    n = len(data["timestamp"])
+
+    timestamp_ns = np.asarray(data["timestamp"][:n], dtype=np.int64) * _US_TO_NS
+    t = (timestamp_ns - t0_ns) * 1e-9
+
+    columns = {
+        "t": t,
+        "x": np.asarray(data["x"][:n], dtype=float),
+        "y": np.asarray(data["y"][:n], dtype=float),
+    }
+    if include_velocity:
+        columns["vx"] = np.asarray(data["vx"][:n], dtype=float) if "vx" in data else np.zeros(n)
+        columns["vy"] = np.asarray(data["vy"][:n], dtype=float) if "vy" in data else np.zeros(n)
+
+    df = pd.DataFrame(columns)
+
+    if require_valid and "xy_valid" in data:
+        valid_mask = np.asarray(data["xy_valid"][:n]).astype(bool)
+        df = df[valid_mask].reset_index(drop=True)
+
+    return df
