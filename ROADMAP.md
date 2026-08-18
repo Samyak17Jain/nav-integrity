@@ -91,10 +91,10 @@ it, don't just extend it. Nobody else touches this file's math.
 - [x] IMU bias-drift scenario handled — bias is a state variable, tested in `test_bias_estimate_converges_with_gnss_corrections`
 
 ### Week 3
-- [ ] Map PX4 SITL data into estimator schema
-- [ ] Run estimator on ULog-derived data
+- [x] Map PX4 SITL data into estimator schema — `ekf.py` now matches GNSS to IMU via `pandas.merge_asof()` with configurable tolerance (`b9b6372`), resolving the exact-match limitation flagged after D's stage-2 conversion work. Verified: `test_run_estimator_matches_gnss_on_independent_clock` + 60/60 suite passing.
+- [ ] Run estimator on ULog-derived data — matching now works; full real-data run through `run_estimator()` not yet executed end-to-end (D's `check_real_conversion.py` stops at stage-2 output, doesn't yet call the EKF)
 - [ ] Compare against PX4's own estimate — document disagreement, don't claim superiority yet
-- [ ] Confirm which inputs are raw vs already-fused by PX4
+- [x] Confirm which inputs are raw vs already-fused by PX4 — `docs/px4_raw_vs_fused.md` (`b9b6372`), N's independent inspection of the same real log confirms D's `px4_measured_topics.md` findings (sensor_combined @ ~244Hz, non-gravity-compensated accel)
 
 ### Week 4
 - [ ] Upgrade to proper 3D state representation (attitude) if not already done
