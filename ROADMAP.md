@@ -92,7 +92,7 @@ it, don't just extend it. Nobody else touches this file's math.
 
 ### Week 3
 - [x] Map PX4 SITL data into estimator schema — `ekf.py` now matches GNSS to IMU via `pandas.merge_asof()` with configurable tolerance (`b9b6372`), resolving the exact-match limitation flagged after D's stage-2 conversion work. Verified: `test_run_estimator_matches_gnss_on_independent_clock` + 60/60 suite passing.
-- [ ] Run estimator on ULog-derived data — matching now works; full real-data run through `run_estimator()` not yet executed end-to-end (D's `check_real_conversion.py` stops at stage-2 output, doesn't yet call the EKF)
+- [x] Run estimator on ULog-derived data — `scripts/run_real_pipeline.py` (`ba3741b`), full ULog→EKF→ground-truth chain. **Result against real log: 76,422/79,822 rows matched (95.7%), RMSE 1.78cm, max error 4.96cm.** Two real bugs caught and fixed during this: a µs/ns timestamp-conversion bug (catastrophic float cancellation, was silently producing 0 matched rows) and a match-tolerance-borrowed-from-wrong-stream bug (ground truth is ~50Hz, tolerance was set from IMU's 4ms dt).
 - [ ] Compare against PX4's own estimate — document disagreement, don't claim superiority yet
 - [x] Confirm which inputs are raw vs already-fused by PX4 — `docs/px4_raw_vs_fused.md` (`b9b6372`), N's independent inspection of the same real log confirms D's `px4_measured_topics.md` findings (sensor_combined @ ~244Hz, non-gravity-compensated accel)
 
