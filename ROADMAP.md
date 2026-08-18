@@ -146,7 +146,8 @@ Owns the plumbing everyone else runs their work through. Never touches
 ### Week 3
 - [x] PX4 SITL launch — running via WSL2 + Ubuntu-24.04, `gz_x500` target (visual sim; `none_iris` also available for faster headless runs). Real logs generated (`07_15_53.ulg` 17MB, `07_18_49.ulg` 72MB).
 - [x] ULog download/parse (`pyulog`) — confirmed working via `scripts/inspect_ulog.py`/`inspect_ulog_fields.py`, real topic list captured in `docs/px4_measured_topics.md`
-- [x] ULog-to-internal-schema converter (stage 1 of 2) — `src/px4_adapter.py`, `4ec2eed`. Maps `sensor_combined`→`ImuSample`, `vehicle_gps_position`→`GnssSample`. 7 unit tests (fake ULog stub) + 1 live test verified passing against the real 72MB log via WSL. **Stage 2 (interfaces.py → data_io.py, incl. geodetic lat/lon→NE conversion) not yet built.**
+- [x] ULog-to-internal-schema converter (stage 1 of 2) — `src/px4_adapter.py`, `4ec2eed`. Maps `sensor_combined`→`ImuSample`, `vehicle_gps_position`→`GnssSample`. 7 unit tests (fake ULog stub) + 1 live test verified passing against the real 72MB log via WSL.
+- [x] Stage 2 (interfaces.py → data_io.py) — `src/geodetic.py` + `src/px4_conversion.py`, `04c56d2`. Geodetic lat/lon→north/east conversion, relative-time conversion anchored to a shared t0. Full round trip verified against the real log: 79,822 IMU + 9,905 GNSS samples, sane cm-scale displacement. Flagged (not fixed): 2.3% of real GNSS timestamps won't exact-match an IMU `t` in `ekf.py`'s current lookup — N's call on nearest-match/interpolation/accept.
 - [ ] Replay from ULog
 - [ ] Automate repeated SITL runs
 
