@@ -36,6 +36,8 @@ interpolation is Person N's call, not resolved here.
 
 from __future__ import annotations
 
+import pandas as pd
+
 from src.data_io import GnssMeasurement, ImuMeasurement
 from src.geodetic import lla_to_local_ne
 from src.interfaces import GnssSample, ImuSample
@@ -122,3 +124,23 @@ def common_t0_ns(imu_samples: list[ImuSample], gnss_samples: list[GnssSample]) -
     if not timestamps:
         raise ValueError("No valid samples in either stream - cannot determine t0")
     return min(timestamps)
+
+
+def imu_measurements_to_df(measurements: list[ImuMeasurement]) -> pd.DataFrame:
+    """Convert a list of ImuMeasurement into the DataFrame shape
+    ekf.run_estimator() expects (columns: t, ax, ay)."""
+    return pd.DataFrame({
+        "t": [m.t for m in measurements],
+        "ax": [m.ax for m in measurements],
+        "ay": [m.ay for m in measurements],
+    })
+
+
+def gnss_measurements_to_df(measurements: list[GnssMeasurement]) -> pd.DataFrame:
+    """Convert a list of GnssMeasurement into the DataFrame shape
+    ekf.run_estimator() expects (columns: t, x, y)."""
+    return pd.DataFrame({
+        "t": [m.t for m in measurements],
+        "x": [m.x for m in measurements],
+        "y": [m.y for m in measurements],
+    })

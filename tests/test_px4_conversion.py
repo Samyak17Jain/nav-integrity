@@ -5,7 +5,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.data_io import GnssMeasurement, ImuMeasurement
 from src.interfaces import GnssSample, ImuSample
-from src.px4_conversion import common_t0_ns, convert_gnss_samples, convert_imu_samples
+from src.px4_conversion import (
+    common_t0_ns,
+    convert_gnss_samples,
+    convert_imu_samples,
+    gnss_measurements_to_df,
+    imu_measurements_to_df,
+)
 
 
 def _imu(ts_ns, ax=0.1, ay=0.2, gz=0.01, valid=True):
@@ -115,3 +121,43 @@ def test_common_t0_ns_raises_on_no_valid_samples():
     import pytest
     with pytest.raises(ValueError):
         common_t0_ns([], [])
+
+
+def test_imu_measurements_to_df_has_expected_columns_and_values():
+    t0 = 0
+    imu_samples = [_imu(t0), _imu(t0 + 4_000_000, ax=0.5, ay=-0.3)]
+    measurements = convert_imu_samples(imu_samples, t0_ns=t0)
+
+    df = imu_measurements_to_df(measurements)
+
+    assert list(df.columns) == ["t", "ax", "ay"]
+    assert len(df) == 2
+    assert df.iloc[0]["t"] == 0.0
+    assert df.iloc[1]["ax"] == 0.5
+    assert df.iloc[1]["ay"] == -0.3
+
+
+def test_imu_measurements_to_df_empty_list():
+    df = imu_measurements_to_df([])
+    assert list(df.columns) == ["t", "ax", "ay"]
+    assert len(df) == 0
+
+
+def test_gnss_measurements_to_df_has_expected_columns_and_values():
+    t0 = 0
+    gnss_samples = [_gnss(t0, lat=47.397, lon=8.546)]
+    measurements = convert_gnss_samples(gnss_samples, t0_ns=t0)
+
+    df = gnss_measurements_to_df(measurements)
+
+    assert list(df.columns) == ["t", "x", "y"]
+    assert len(df) == 1
+    assert df.iloc[0]["t"] == 0.0
+    assert df.iloc[0]["x"] == 0.0
+    assert df.iloc[0]["y"] == 0.0
+
+
+def test_gnss_measurements_to_df_empty_list():
+    df = gnss_measurements_to_df([])
+    assert list(df.columns) == ["t", "x", "y"]
+    assert len(df) == 0
