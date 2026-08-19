@@ -16,6 +16,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from src.benchmark import compute_binary_alert_metrics
 from src.data_io import save_experiment
 from src.ekf import run_estimator
 from src.integrity_monitor import apply_monitor_state
@@ -23,6 +24,7 @@ from src.metrics import compute_error_metrics, plot_experiment
 from src.simulator import SimConfig, run_simulation
 
 GROUNDTRUTH_TOPIC = "vehicle_local_position_groundtruth"
+_NON_TRUSTED_STATES = {"DEGRADED", "UNTRUSTED", "LOST"}
 
 
 @dataclass(frozen=True)
@@ -261,6 +263,46 @@ def _run_pipeline(
     return exp_dir, raw_df, gnss_df, estimate_df, metrics
 
 
+def _compare_detector_to_px4_status(
+    estimate_df: pd.DataFrame,
+    px4_status_df: pd.DataFrame,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Align detector states to PX4 status flags on the estimate time grid."""
+    if px4_status_df.empty or "px4_state" not in px4_status_df.columns:
+        return pd.DataFrame(), {
+            "detector_vs_px4_status_available": False,
+            "px4_status_rows": 0,
+        }
+
+    comparison_df = pd.merge_asof(
+        estimate_df[["t", "state"]].sort_values("t"),
+        px4_status_df.sort_values("t"),
+        on="t",
+        direction="backward",
+    ).dropna(subset=["px4_state"]).reset_index(drop=True)
+
+    if comparison_df.empty:
+        return comparison_df, {
+            "detector_vs_px4_status_available": False,
+            "px4_status_rows": int(len(px4_status_df)),
+        }
+
+    comparison_df["detector_alert"] = comparison_df["state"].isin(_NON_TRUSTED_STATES)
+    comparison_df["px4_alert"] = comparison_df["px4_state"].isin(_NON_TRUSTED_STATES)
+    comparison_df["state_match"] = comparison_df["state"] == comparison_df["px4_state"]
+
+    metrics = compute_binary_alert_metrics(
+        comparison_df["px4_alert"],
+        comparison_df["detector_alert"],
+        prefix="detector_vs_px4_",
+    )
+    metrics["detector_vs_px4_status_available"] = True
+    metrics["detector_vs_px4_state_match_rate"] = float(comparison_df["state_match"].mean())
+    metrics["px4_status_rows"] = int(len(px4_status_df))
+
+    return comparison_df, metrics
+
+
 def run_experiment(
     scenario_name: str = "healthy",
     output_root: str = "experiments",
@@ -342,7 +384,12 @@ def run_experiment_from_ulog(
     """
     from pyulog import ULog
 
-    from src.px4_adapter import load_gnss_samples, load_imu_samples, load_local_position_df
+    from src.px4_adapter import (
+        load_estimator_status_flags_df,
+        load_gnss_samples,
+        load_imu_samples,
+        load_local_position_df,
+    )
     from src.px4_conversion import (
         common_t0_ns,
         convert_gnss_samples,
@@ -368,6 +415,10 @@ def run_experiment_from_ulog(
     # --- run the real estimator + trust-state machine on real data ---
     estimate_df = run_estimator(imu_df, gnss_df, dt=dt)
     estimate_df = apply_monitor_state(estimate_df, gnss_df)
+    px4_status_df = load_estimator_status_flags_df(ulog, t0_ns=t0_ns)
+    detector_vs_px4_df, detector_vs_px4_metrics = _compare_detector_to_px4_status(
+        estimate_df, px4_status_df,
+    )
 
     # --- reference (ground truth or PX4's own estimate) ---
     truth_df = load_local_position_df(
@@ -402,6 +453,7 @@ def run_experiment_from_ulog(
     metrics["n_estimate_rows"] = int(len(estimate_df))
     metrics["n_matched_to_reference"] = int(len(raw_df))
     metrics["reference_topic"] = groundtruth_topic
+    metrics.update(detector_vs_px4_metrics)
 
     config_to_save = {
         "scenario_name": experiment_id or "px4_replay",
@@ -411,6 +463,7 @@ def run_experiment_from_ulog(
         "measured_imu_dt_s": dt,
         "n_imu_samples": int(len(imu_df)),
         "n_gnss_samples": int(len(gnss_df)),
+        "n_px4_status_samples": int(len(px4_status_df)),
     }
 
     run_id = experiment_id or (
@@ -427,6 +480,10 @@ def run_experiment_from_ulog(
         metrics=metrics,
     )
     gnss_df.to_csv(os.path.join(exp_dir, "gnss_data.csv"), index=False)
+    if not px4_status_df.empty:
+        px4_status_df.to_csv(os.path.join(exp_dir, "px4_estimator_status.csv"), index=False)
+    if not detector_vs_px4_df.empty:
+        detector_vs_px4_df.to_csv(os.path.join(exp_dir, "detector_vs_px4_status.csv"), index=False)
     plot_experiment(raw_df, estimate_df, gnss_df, os.path.join(exp_dir, "trajectory_plot.png"))
 
     return exp_dir, raw_df, gnss_df, estimate_df, metrics

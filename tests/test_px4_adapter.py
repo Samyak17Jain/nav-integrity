@@ -5,8 +5,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.interfaces import GnssSample, ImuSample
 from src.px4_adapter import (
+    ESTIMATOR_STATUS_FLAGS_TOPIC,
     GNSS_TOPIC,
     IMU_TOPIC,
+    load_estimator_status_flags_df,
     load_gnss_samples,
     load_imu_samples,
     load_local_position_df,
@@ -56,6 +58,17 @@ def _make_gps_dataset(instance=0):
         "vdop": [1.1, 1.1],
     }
     return _FakeDataset(GNSS_TOPIC, instance, data)
+
+
+def _make_estimator_status_flags_dataset(instance=0):
+    data = {
+        "timestamp": [1_000_000, 1_020_000, 1_040_000],
+        "cs_mag_field_disturbed": [0, 1, 0],
+        "cs_inertial_dead_reckoning": [0, 0, 0],
+        "fs_bad_acc_clipping": [0, 0, 1],
+        "reject_hor_pos": [0, 0, 1],
+    }
+    return _FakeDataset(ESTIMATOR_STATUS_FLAGS_TOPIC, instance, data)
 
 
 def test_load_imu_samples_maps_fields_and_converts_timestamp():
@@ -123,6 +136,28 @@ def test_load_gnss_samples_missing_topic_returns_empty_list():
     samples = load_gnss_samples(ulog)
 
     assert samples == []
+
+
+def test_load_estimator_status_flags_df_derives_px4_state():
+    ulog = _FakeULog([_make_estimator_status_flags_dataset()])
+
+    df = load_estimator_status_flags_df(ulog, t0_ns=1_000_000 * 1000)
+
+    assert df["t"].tolist() == [0.0, 0.02, 0.04]
+    assert df["px4_state"].tolist() == ["TRUSTED", "DEGRADED", "UNTRUSTED"]
+    assert df["px4_alert"].tolist() == [False, True, True]
+    assert df.iloc[1]["px4_active_flags"] == "cs_mag_field_disturbed"
+    assert "fs_bad_acc_clipping" in df.iloc[2]["px4_active_flags"]
+    assert "reject_hor_pos" in df.iloc[2]["px4_active_flags"]
+
+
+def test_load_estimator_status_flags_df_missing_topic_returns_empty_df():
+    ulog = _FakeULog([_make_sensor_combined_dataset()])
+
+    df = load_estimator_status_flags_df(ulog, t0_ns=0)
+
+    assert df.empty
+    assert list(df.columns) == ["t", "px4_state", "px4_alert", "px4_active_flags"]
 
 
 def test_load_imu_samples_respects_instance_selection():

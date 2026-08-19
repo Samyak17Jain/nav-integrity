@@ -14,7 +14,7 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.px4_adapter import GNSS_TOPIC, IMU_TOPIC
+from src.px4_adapter import ESTIMATOR_STATUS_FLAGS_TOPIC, GNSS_TOPIC, IMU_TOPIC
 from src.runner import run_experiment_from_ulog
 
 
@@ -85,11 +85,22 @@ def _make_groundtruth_dataset(topic="vehicle_local_position_groundtruth"):
     return _FakeDataset(topic, 0, data)
 
 
+def _make_estimator_status_dataset():
+    data = {
+        "timestamp": [_T0_US + i * 1_000_000 for i in range(3)],
+        "cs_mag_field_disturbed": [0, 0, 0],
+        "fs_bad_acc_clipping": [0, 0, 0],
+        "reject_hor_pos": [0, 0, 0],
+    }
+    return _FakeDataset(ESTIMATOR_STATUS_FLAGS_TOPIC, 0, data)
+
+
 def _fake_ulog():
     return _FakeULog([
         _make_imu_dataset(),
         _make_gnss_dataset(),
         _make_groundtruth_dataset(),
+        _make_estimator_status_dataset(),
     ])
 
 
@@ -118,6 +129,7 @@ def test_run_experiment_from_ulog_writes_expected_artifacts(patch_ulog, output_r
     for fname in (
         "config.json", "raw_data.csv", "estimate.csv",
         "metrics.json", "gnss_data.csv", "trajectory_plot.png",
+        "px4_estimator_status.csv", "detector_vs_px4_status.csv",
     ):
         assert os.path.exists(os.path.join(exp_dir, fname)), f"missing {fname}"
 
@@ -134,6 +146,8 @@ def test_metrics_have_expected_keys_and_are_small_for_hover(patch_ulog, output_r
     assert metrics["reference_topic"] == "vehicle_local_position_groundtruth"
     assert metrics["n_matched_to_reference"] == len(raw_df)
     assert metrics["n_estimate_rows"] == len(estimate_df)
+    assert metrics["detector_vs_px4_status_available"] is True
+    assert metrics["detector_vs_px4_state_match_rate"] == 1.0
     # near-stationary hover with near-zero accel/GNSS noise -> small error
     assert metrics["rmse_pos_m"] < 1.0
 
@@ -155,6 +169,7 @@ def test_can_compare_against_px4_own_estimate_instead_of_groundtruth(monkeypatch
             _make_imu_dataset(),
             _make_gnss_dataset(),
             _make_groundtruth_dataset(topic="vehicle_local_position"),
+            _make_estimator_status_dataset(),
         ])
     monkeypatch.setattr("pyulog.ULog", _fake_constructor)
 

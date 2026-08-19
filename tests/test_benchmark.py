@@ -5,7 +5,13 @@ import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from src.benchmark import _latest_run_per_scenario, build_benchmark_table, compute_detection_metrics
+from src.benchmark import (
+    _latest_run_per_scenario,
+    build_benchmark_table,
+    compute_binary_alert_metrics,
+    compute_detection_metrics,
+    compute_fault_classification_metrics,
+)
 from src.integrity_monitor import apply_monitor_state, evaluate_state
 from src.runner import run_experiment
 
@@ -37,7 +43,8 @@ def test_build_benchmark_table_has_expected_columns(tmp_path, monkeypatch):
     expected_columns = {
         "scenario", "experiment_dir", "fault_type", "fault_onset_s",
         "fault_duration_s", "final_state", "detected", "detection_time_s",
-        "false_alarm", "recovery_time_s", "rmse_pos_m", "max_pos_error_m",
+        "false_alarm", "recovery_time_s", "precision", "recall",
+        "false_alarm_rate", "miss_rate", "rmse_pos_m", "max_pos_error_m",
     }
     assert expected_columns.issubset(set(table.columns))
     assert table.iloc[0]["scenario"] == "healthy"
@@ -114,6 +121,40 @@ def test_compute_detection_metrics_missing_state_column_returns_none():
         "false_alarm": None,
         "recovery_time_s": None,
     }
+
+
+def test_compute_binary_alert_metrics_counts_confusion_terms():
+    result = compute_binary_alert_metrics(
+        pd.Series([False, True, True, False]),
+        pd.Series([False, True, False, True]),
+    )
+
+    assert result["true_positive"] == 1
+    assert result["false_positive"] == 1
+    assert result["false_negative"] == 1
+    assert result["true_negative"] == 1
+    assert result["precision"] == 0.5
+    assert result["recall"] == 0.5
+    assert result["false_alarm_rate"] == 0.5
+    assert result["miss_rate"] == 0.5
+
+
+def test_compute_fault_classification_metrics_uses_fault_window_as_reference():
+    df = _make_estimate_df({
+        0.0: "TRUSTED",
+        1.0: "DEGRADED",
+        2.0: "DEGRADED",
+        3.0: "TRUSTED",
+    })
+
+    result = compute_fault_classification_metrics(df, fault_onset_s=1.0, fault_duration_s=1.0)
+
+    assert result["true_positive"] == 2
+    assert result["false_positive"] == 0
+    assert result["false_negative"] == 0
+    assert result["true_negative"] == 2
+    assert result["precision"] == 1.0
+    assert result["recall"] == 1.0
 
 
 def test_evaluate_state_marks_missing_gnss_and_high_innovation():
