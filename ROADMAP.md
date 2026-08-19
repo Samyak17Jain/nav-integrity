@@ -161,7 +161,20 @@ Owns the plumbing everyone else runs their work through. Never touches
       on `experiments/run_scenario.py`. 5 new tests (fake-ULog fixture,
       same stub pattern as `test_px4_adapter.py`), 73 passed/1 skipped,
       ruff clean.
-- [ ] Automate repeated SITL runs
+- [x] Automate repeated SITL runs — `scripts/run_sitl_batch.py` (`2153f9e`).
+      Launches N headless PX4 SITL instances back to back, archives each
+      `.ulg` under a timestamped `datasets/sitl/batch_<id>/` dir with a
+      manifest, and optionally (`--run-pipeline`) feeds each straight
+      through `run_experiment_from_ulog` for an N-row benchmark summary
+      in one command. `make sitl-batch RUNS=5 DURATION=30`. Deliberately
+      plumbing-only — idling SITL, no flight-maneuver scripting (that's
+      a fault-scenario/flight-profile decision, not D's lane); flown
+      batch runs noted in `later-ideas.md` rather than expanded here.
+      5 new tests (archiving, manifest, summary.csv, one-run-failure
+      doesn't abort the batch), 78 passed/1 skipped, ruff clean. Not yet
+      smoke-tested against a real `make px4_sitl` launch in this
+      environment (no PX4 build here) — worth a manual run wherever
+      PX4-Autopilot is buildable before calling this fully proven.
 
 ### Week 4
 - [ ] Automated final technical report generation
