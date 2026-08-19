@@ -5,6 +5,9 @@ __pycache__/
 experiments/*/
 !experiments/*.py
 
+datasets/sitl/batch_*/
+*.ulg
+
 *.egg-info/
 .venv/
 venv/
