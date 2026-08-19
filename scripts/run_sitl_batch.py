@@ -33,6 +33,7 @@ import csv
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -45,9 +46,14 @@ DEFAULT_TARGET = "none_iris"  # headless, no Gazebo - fastest for batch runs
 
 
 def _newest_ulog(logs_root: Path, since: float) -> Path | None:
-    """PX4 writes logs to build/<target>/logs/<date>/<time>.ulg. Find the
-    newest one created at/after `since` (this run's start time), rather
-    than assuming a fixed relative path or parsing PX4's stdout."""
+    """PX4 (this checkout, confirmed by manual `make px4_sitl gz_x500`
+    inspection) writes logs to build/px4_sitl_default/rootfs/log/<date>/
+    <time>.ulg - not build/<target>/logs/ as a naive reading of the
+    Makefile targets would suggest, and the same rootfs/log/ path is used
+    regardless of --target (gz_x500 and none_iris both build into
+    px4_sitl_default here; only the runtime sim model differs). Finds the
+    newest log created at/after `since` (this run's start time), rather
+    than assuming a fixed filename or parsing PX4's stdout."""
     if not logs_root.exists():
         return None
     candidates = [p for p in logs_root.rglob("*.ulg") if p.stat().st_mtime >= since]
@@ -66,12 +72,18 @@ def run_one_sitl_instance(
     seconds, then terminate it cleanly so the log gets flushed, and
     return the path to the .ulg it produced.
 
-    PX4's build-dir naming for logs isn't fully consistent across
-    targets/versions (px4_sitl_default vs px4_sitl_<target>), so both
-    candidate log roots are checked rather than assuming one.
+    `make px4_sitl <target>` execs down into a detached px4 daemon (plus
+    its own simulator_mavlink child) that does NOT stay in the `make`
+    process's process group in every case observed on this checkout -
+    a plain proc.terminate()/kill() on the `make` subprocess can leave
+    the real px4 binary running as an orphan (confirmed manually: it
+    survived `timeout 60 make px4_sitl ...` and had to be pkilled by
+    hand). Launching with start_new_session=True puts the whole
+    make->cmake->px4->simulator_mavlink tree in one process group, so
+    os.killpg reaches all of it, not just the immediate child.
     """
-    logs_root = Path(px4_dir) / "build" / f"px4_sitl_{target}" / "logs"
-    alt_logs_root = Path(px4_dir) / "build" / "px4_sitl_default" / "logs"
+    logs_root = Path(px4_dir) / "build" / "px4_sitl_default" / "rootfs" / "log"
+    alt_logs_root = Path(px4_dir) / "build" / f"px4_sitl_{target}" / "rootfs" / "log"
 
     start = time.time()
     env = dict(os.environ, HEADLESS="1", PX4_SIM_SPEED_FACTOR="1")
@@ -83,18 +95,14 @@ def run_one_sitl_instance(
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        start_new_session=True,
     )
 
     try:
         time.sleep(duration_s)
     finally:
         print(f"[run {run_index}] stopping PX4 SITL (letting it flush the log)...")
-        proc.terminate()
-        try:
-            proc.wait(timeout=15)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=15)
+        _terminate_process_group(proc)
 
     time.sleep(2)  # give the log writer a moment to close the file after shutdown
 
@@ -104,10 +112,32 @@ def run_one_sitl_instance(
             f"[run {run_index}] no .ulg produced under {logs_root} or "
             f"{alt_logs_root} - check PX4 actually started (stdout/stderr "
             "were suppressed; rerun `make px4_sitl {target}` manually in "
-            f"{px4_dir} to see why if this keeps happening)."
+            f"{px4_dir} to see why if this keeps happening, and check "
+            "`ps aux | grep px4` for stale processes left over from a "
+            "previous killed run holding the instance lock)."
         )
     print(f"[run {run_index}] collected {ulog.name} ({ulog.stat().st_size / 1e6:.1f} MB)")
     return ulog
+
+
+def _terminate_process_group(proc: subprocess.Popen) -> None:
+    """Kill the whole process group started_new_session put proc in -
+    reaches detached px4/simulator_mavlink children, not just `make`."""
+    try:
+        pgid = os.getpgid(proc.pid)
+    except ProcessLookupError:
+        return  # already exited
+
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(pgid, sig)
+        except ProcessLookupError:
+            return
+        try:
+            proc.wait(timeout=10)
+            return
+        except subprocess.TimeoutExpired:
+            continue  # escalate to SIGKILL on the next loop iteration
 
 
 def run_batch(
