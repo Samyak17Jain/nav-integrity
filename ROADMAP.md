@@ -148,7 +148,19 @@ Owns the plumbing everyone else runs their work through. Never touches
 - [x] ULog download/parse (`pyulog`) — confirmed working via `scripts/inspect_ulog.py`/`inspect_ulog_fields.py`, real topic list captured in `docs/px4_measured_topics.md`
 - [x] ULog-to-internal-schema converter (stage 1 of 2) — `src/px4_adapter.py`, `4ec2eed`. Maps `sensor_combined`→`ImuSample`, `vehicle_gps_position`→`GnssSample`. 7 unit tests (fake ULog stub) + 1 live test verified passing against the real 72MB log via WSL.
 - [x] Stage 2 (interfaces.py → data_io.py) — `src/geodetic.py` + `src/px4_conversion.py`, `04c56d2`. Geodetic lat/lon→north/east conversion, relative-time conversion anchored to a shared t0. Full round trip verified against the real log: 79,822 IMU + 9,905 GNSS samples, sane cm-scale displacement. Flagged (not fixed): 2.3% of real GNSS timestamps won't exact-match an IMU `t` in `ekf.py`'s current lookup — N's call on nearest-match/interpolation/accept.
-- [ ] Replay from ULog
+- [x] Replay from ULog — `run_experiment_from_ulog()` in `src/runner.py`
+      (`7a8d78b`). Promotes N's proven `scripts/run_real_pipeline.py`
+      chain into a first-class runner entry point: writes the same
+      artifact contract synthetic scenarios use (config/raw/estimate/
+      metrics/gnss/plot), so a real-log replay works with the existing
+      `load_experiment()`/benchmark tooling instead of being a one-off
+      script. `groundtruth_topic` is swappable to `vehicle_local_position`,
+      which reuses this same path for N's still-open Week3 item below
+      ("compare against PX4's own estimate") — not yet run that way on a
+      real log, just wired and tested. CLI: `--ulog`/`--reference-topic`
+      on `experiments/run_scenario.py`. 5 new tests (fake-ULog fixture,
+      same stub pattern as `test_px4_adapter.py`), 73 passed/1 skipped,
+      ruff clean.
 - [ ] Automate repeated SITL runs
 
 ### Week 4
