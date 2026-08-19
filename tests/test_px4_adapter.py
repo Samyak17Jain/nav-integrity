@@ -4,7 +4,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.interfaces import GnssSample, ImuSample
-from src.px4_adapter import GNSS_TOPIC, IMU_TOPIC, load_gnss_samples, load_imu_samples
+from src.px4_adapter import (
+    GNSS_TOPIC,
+    IMU_TOPIC,
+    load_gnss_samples,
+    load_imu_samples,
+    load_local_position_df,
+)
 
 
 class _FakeDataset:
@@ -141,3 +147,61 @@ def test_gnss_samples_are_frozen_and_immutable():
     import pytest
     with pytest.raises(Exception):
         samples[0].latitude_deg = 0.0  # frozen dataclass should reject mutation
+
+
+def _make_local_position_dataset(topic_name, instance=0, with_valid_flag=True):
+    data = {
+        "timestamp": [1_000_000, 1_020_000, 1_040_000],  # 20ms spacing, us
+        "x": [0.0, 1.5, 3.0],
+        "y": [0.0, -0.5, -1.0],
+    }
+    if with_valid_flag:
+        data["xy_valid"] = [0, 1, 1]  # first row invalid, like real cold-start PX4 data
+    return _FakeDataset(topic_name, instance, data)
+
+
+def test_load_local_position_df_converts_timestamp_and_filters_invalid():
+    ds = _make_local_position_dataset("vehicle_local_position")
+    ulog = _FakeULog([ds])
+
+    df = load_local_position_df(ulog, "vehicle_local_position", t0_ns=1_000_000 * 1000)
+
+    # first row (xy_valid=0) dropped by default
+    assert len(df) == 2
+    assert list(df.columns) == ["t", "x", "y"]
+    assert df.iloc[0]["t"] == 0.02  # (1_020_000 - 1_000_000) us -> 0.02s
+    assert df.iloc[0]["x"] == 1.5
+    assert df.iloc[1]["x"] == 3.0
+
+
+def test_load_local_position_df_require_valid_false_keeps_all_rows():
+    ds = _make_local_position_dataset("vehicle_local_position")
+    ulog = _FakeULog([ds])
+
+    df = load_local_position_df(
+        ulog, "vehicle_local_position", t0_ns=1_000_000 * 1000, require_valid=False,
+    )
+
+    assert len(df) == 3
+
+
+def test_load_local_position_df_missing_valid_flag_keeps_all_rows():
+    # groundtruth-like topic with no xy_valid field at all
+    ds = _make_local_position_dataset(
+        "vehicle_local_position_groundtruth", with_valid_flag=False,
+    )
+    ulog = _FakeULog([ds])
+
+    df = load_local_position_df(
+        ulog, "vehicle_local_position_groundtruth", t0_ns=1_000_000 * 1000,
+    )
+
+    assert len(df) == 3
+
+
+def test_load_local_position_df_missing_topic_raises():
+    ulog = _FakeULog([_make_sensor_combined_dataset()])
+
+    import pytest
+    with pytest.raises(ValueError):
+        load_local_position_df(ulog, "vehicle_local_position", t0_ns=0)
