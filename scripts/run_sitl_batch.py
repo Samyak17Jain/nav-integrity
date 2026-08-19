@@ -25,6 +25,10 @@ it's not at ~/PX4-Autopilot.
 Usage:
   python scripts/run_sitl_batch.py --runs 5 --duration 30
   python scripts/run_sitl_batch.py --runs 5 --duration 30 --run-pipeline
+
+Run this from the repo root (so `from src.runner import ...` resolves
+without needing PYTHONPATH=. set manually) - the sys.path.insert below
+also covers running it from elsewhere.
 """
 from __future__ import annotations
 
@@ -40,6 +44,10 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 DEFAULT_PX4_DIR = os.path.expanduser("~/PX4-Autopilot")
 DEFAULT_TARGET = "none_iris"  # headless, no Gazebo - fastest for batch runs

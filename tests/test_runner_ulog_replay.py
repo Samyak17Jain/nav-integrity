@@ -72,9 +72,14 @@ def _make_gnss_dataset():
     return _FakeDataset(GNSS_TOPIC, 0, data)
 
 
-def _make_groundtruth_dataset(topic="vehicle_local_position_groundtruth"):
-    # No xy_valid field, matching real groundtruth (see test_px4_adapter's
+def _make_groundtruth_dataset(topic="vehicle_local_position_groundtruth", xy_valid=None):
+    # xy_valid=None (default): field absent entirely, matching real
+    # groundtruth in the earliest logs checked (see test_px4_adapter's
     # test_load_local_position_df_missing_valid_flag_keeps_all_rows).
+    # xy_valid=[...]: explicit per-sample flag, for reproducing the
+    # all-zero case actually observed on two separate real PX4/Gazebo
+    # logs (see run_experiment_from_ulog's reference_require_valid
+    # docstring) - the field IS present in that schema but never 1.
     data = {
         "timestamp": [_T0_US + i * 20_000 for i in range(_N_IMU)],
         "x": [0.0] * _N_IMU,
@@ -82,6 +87,8 @@ def _make_groundtruth_dataset(topic="vehicle_local_position_groundtruth"):
         "vx": [0.0] * _N_IMU,
         "vy": [0.0] * _N_IMU,
     }
+    if xy_valid is not None:
+        data["xy_valid"] = xy_valid
     return _FakeDataset(topic, 0, data)
 
 
@@ -173,3 +180,59 @@ def test_raises_clear_error_when_reference_topic_missing(monkeypatch, output_roo
 
     with pytest.raises(ValueError):
         run_experiment_from_ulog("fake_log.ulg", output_root=output_root)
+
+
+def test_groundtruth_xy_valid_all_zero_does_not_break_replay(monkeypatch, output_root):
+    """Regression test for a real bug: two separate real PX4/Gazebo SITL
+    logs (one idle, one a genuinely flown 93s-armed trajectory) both had
+    xy_valid == 0 for every single sample on
+    vehicle_local_position_groundtruth. load_local_position_df's
+    require_valid=True default silently produced zero usable rows in
+    that case, which run_experiment_from_ulog surfaced as a confusing
+    "no IMU rows matched ... within nanms tolerance" error (NaN
+    tolerance from taking a diff of an empty/near-empty series) rather
+    than the real problem. reference_require_valid now auto-defaults to
+    False for the groundtruth topic specifically, so this must keep
+    working even when xy_valid is present and entirely 0."""
+    def _fake_constructor(path):
+        return _FakeULog([
+            _make_imu_dataset(),
+            _make_gnss_dataset(),
+            _make_groundtruth_dataset(xy_valid=[0] * _N_IMU),
+        ])
+    monkeypatch.setattr("pyulog.ULog", _fake_constructor)
+
+    _, raw_df, _, _, metrics = run_experiment_from_ulog(
+        "fake_log.ulg", output_root=output_root,
+    )
+
+    assert not raw_df.empty
+    assert metrics["n_matched_to_reference"] > 0
+
+
+def test_own_estimate_reference_still_filters_by_xy_valid_by_default(monkeypatch, output_root):
+    """The auto-default only relaxes validity filtering for the
+    groundtruth topic. When scoring against PX4's own fused estimate
+    (vehicle_local_position) instead, xy_valid reflects real EKF
+    convergence, so rows marked invalid should still be dropped by
+    default - this is a correctness filter there, not a false negative
+    to route around."""
+    def _fake_constructor(path):
+        # first half of the run "hasn't converged yet" (xy_valid=0),
+        # second half has - only the second half should survive.
+        half = _N_IMU // 2
+        xy_valid = [0] * half + [1] * (_N_IMU - half)
+        return _FakeULog([
+            _make_imu_dataset(),
+            _make_gnss_dataset(),
+            _make_groundtruth_dataset(topic="vehicle_local_position", xy_valid=xy_valid),
+        ])
+    monkeypatch.setattr("pyulog.ULog", _fake_constructor)
+
+    _, raw_df, _, _, metrics = run_experiment_from_ulog(
+        "fake_log.ulg", output_root=output_root,
+        groundtruth_topic="vehicle_local_position",
+    )
+
+    assert not raw_df.empty
+    assert metrics["n_matched_to_reference"] < _N_IMU  # some rows correctly dropped

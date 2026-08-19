@@ -318,6 +318,7 @@ def run_experiment_from_ulog(
     output_root: str = "experiments",
     experiment_id: str | None = None,
     groundtruth_topic: str = GROUNDTRUTH_TOPIC,
+    reference_require_valid: bool | None = None,
 ) -> tuple[str, pd.DataFrame, pd.DataFrame, pd.DataFrame, dict[str, Any]]:
     """Replay from ULog: run the real EKF pipeline against a real PX4
     SITL log instead of a synthetic scenario, and write the exact same
@@ -337,6 +338,21 @@ def run_experiment_from_ulog(
     "compare against PX4's own estimate") - same topic shape, same code
     path, just a different reference to score against.
 
+    reference_require_valid controls whether load_local_position_df
+    filters the reference stream by its own xy_valid flag before
+    scoring. Default (None) auto-decides by topic: False for
+    "vehicle_local_position_groundtruth" (checked across two separate
+    real logs from this PX4/Gazebo build, including a genuinely flown
+    93s-armed trajectory - xy_valid is 0 for every single sample on
+    that topic in both; the field exists in the schema but isn't
+    actually populated for simulated ground truth here, so requiring it
+    silently produces zero usable rows rather than a real filter). True
+    for "vehicle_local_position" (PX4's own fused estimate, where
+    xy_valid reflects real EKF convergence and dropping not-yet-valid
+    rows is the correct behavior, not a bug to work around). Pass an
+    explicit True/False to override this if a different PX4 build
+    behaves differently - don't assume this holds everywhere.
+
     Requires pyulog; imported lazily so importing this module doesn't
     require pyulog for callers who only run synthetic scenarios.
     """
@@ -350,6 +366,9 @@ def run_experiment_from_ulog(
         gnss_measurements_to_df,
         imu_measurements_to_df,
     )
+
+    if reference_require_valid is None:
+        reference_require_valid = groundtruth_topic != GROUNDTRUTH_TOPIC
 
     ulog = ULog(ulog_path)
 
@@ -372,7 +391,18 @@ def run_experiment_from_ulog(
     # --- reference (ground truth or PX4's own estimate) ---
     truth_df = load_local_position_df(
         ulog, groundtruth_topic, t0_ns=t0_ns, include_velocity=True,
+        require_valid=reference_require_valid,
     ).rename(columns={"x": "true_x", "y": "true_y", "vx": "true_vx", "vy": "true_vy"})
+
+    if truth_df.empty:
+        raise ValueError(
+            f"{groundtruth_topic!r} has zero rows after loading (before "
+            "even attempting to match against IMU timestamps) - check the "
+            "log actually contains that topic, or that "
+            "reference_require_valid isn't filtering out every row (see "
+            "this function's docstring for a known case where xy_valid "
+            "is 0 for the entire groundtruth stream)."
+        )
 
     truth_dt = float(np.median(np.diff(truth_df["t"].to_numpy())))
     match_tolerance = truth_dt / 2
@@ -408,6 +438,7 @@ def run_experiment_from_ulog(
         "scenario_description": f"Replay of real PX4 SITL log: {os.path.basename(ulog_path)}",
         "source_ulog_path": os.path.abspath(ulog_path),
         "reference_topic": groundtruth_topic,
+        "reference_require_valid": reference_require_valid,
         "measured_imu_dt_s": dt,
         "n_imu_samples": int(len(imu_df)),
         "n_gnss_samples": int(len(gnss_df)),
