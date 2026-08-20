@@ -37,6 +37,11 @@ from src.data_io import load_experiment
 _NON_TRUSTED_STATES = {"DEGRADED", "UNTRUSTED", "LOST"}
 
 
+def _state_alert_mask(states: pd.Series) -> pd.Series:
+    """Collapse multi-state outputs into a binary alert mask."""
+    return states.fillna("TRUSTED").isin(_NON_TRUSTED_STATES)
+
+
 def _latest_run_per_scenario(base_dir: str = "experiments") -> dict[str, str]:
     """Map scenario_name -> most recent experiment dir for that scenario."""
     if not os.path.isdir(base_dir):
@@ -120,6 +125,88 @@ def compute_detection_metrics(
     }
 
 
+def compute_binary_alert_metrics(
+    reference_alert: pd.Series,
+    predicted_alert: pd.Series,
+    prefix: str = "",
+) -> dict:
+    """Compute confusion-style metrics for binary alert timelines."""
+    reference = pd.Series(reference_alert).fillna(False).astype(bool)
+    predicted = pd.Series(predicted_alert).fillna(False).astype(bool)
+
+    if len(reference) != len(predicted):
+        raise ValueError("reference_alert and predicted_alert must have the same length")
+
+    true_positive = int((reference & predicted).sum())
+    false_positive = int((~reference & predicted).sum())
+    false_negative = int((reference & ~predicted).sum())
+    true_negative = int((~reference & ~predicted).sum())
+
+    predicted_positive = true_positive + false_positive
+    reference_positive = true_positive + false_negative
+    reference_negative = false_positive + true_negative
+
+    def _name(metric: str) -> str:
+        return f"{prefix}{metric}" if prefix else metric
+
+    return {
+        _name("n_rows_compared"): int(len(reference)),
+        _name("true_positive"): true_positive,
+        _name("false_positive"): false_positive,
+        _name("false_negative"): false_negative,
+        _name("true_negative"): true_negative,
+        _name("predicted_positive"): predicted_positive,
+        _name("reference_positive"): reference_positive,
+        _name("precision"): (
+            float(true_positive / predicted_positive) if predicted_positive > 0 else None
+        ),
+        _name("recall"): (
+            float(true_positive / reference_positive) if reference_positive > 0 else None
+        ),
+        _name("miss_rate"): (
+            float(false_negative / reference_positive) if reference_positive > 0 else None
+        ),
+        _name("false_alarm_rate"): (
+            float(false_positive / reference_negative) if reference_negative > 0 else None
+        ),
+        _name("agreement_rate"): float((reference == predicted).mean()) if len(reference) > 0 else None,
+    }
+
+
+def compute_fault_classification_metrics(
+    estimate_df: pd.DataFrame,
+    fault_onset_s: float | None,
+    fault_duration_s: float | None,
+) -> dict:
+    """Score the monitor's alert timeline against the injected fault window."""
+    if "state" not in estimate_df.columns or "t" not in estimate_df.columns or len(estimate_df) == 0:
+        return {
+            "n_rows_compared": None,
+            "true_positive": None,
+            "false_positive": None,
+            "false_negative": None,
+            "true_negative": None,
+            "predicted_positive": None,
+            "reference_positive": None,
+            "precision": None,
+            "recall": None,
+            "miss_rate": None,
+            "false_alarm_rate": None,
+            "agreement_rate": None,
+        }
+
+    reference_alert = pd.Series(False, index=estimate_df.index)
+    if fault_onset_s is not None:
+        if fault_duration_s is None:
+            reference_alert = estimate_df["t"] >= fault_onset_s
+        else:
+            fault_end_s = fault_onset_s + fault_duration_s
+            reference_alert = (estimate_df["t"] >= fault_onset_s) & (estimate_df["t"] <= fault_end_s)
+
+    predicted_alert = _state_alert_mask(estimate_df["state"])
+    return compute_binary_alert_metrics(reference_alert, predicted_alert)
+
+
 def build_benchmark_table(base_dir: str = "experiments") -> pd.DataFrame:
     """
     One row per scenario (most recent run of each), with config metadata,
@@ -142,6 +229,9 @@ def build_benchmark_table(base_dir: str = "experiments") -> pd.DataFrame:
             final_state = estimate_df["state"].iloc[-1]
 
         detection = compute_detection_metrics(estimate_df, fault_onset_s, fault_duration_s)
+        classification = compute_fault_classification_metrics(
+            estimate_df, fault_onset_s, fault_duration_s,
+        )
 
         row = {
             "scenario": scenario_name,
@@ -151,6 +241,7 @@ def build_benchmark_table(base_dir: str = "experiments") -> pd.DataFrame:
             "fault_duration_s": fault_duration_s,
             "final_state": final_state,
             **detection,
+            **classification,
         }
         row.update(metrics)
         rows.append(row)

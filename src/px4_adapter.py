@@ -34,8 +34,27 @@ from src.interfaces import GnssSample, ImuSample
 
 IMU_TOPIC = "sensor_combined"
 GNSS_TOPIC = "vehicle_gps_position"
+ESTIMATOR_STATUS_FLAGS_TOPIC = "estimator_status_flags"
 
 _US_TO_NS = 1000
+_CRITICAL_ESTIMATOR_STATUS_FIELDS = {
+    "cs_constant_pos",
+    "cs_fake_hgt",
+    "cs_fake_pos",
+    "cs_gnss_fault",
+    "cs_gnss_hgt_fault",
+    "cs_inertial_dead_reckoning",
+    "cs_wind_dead_reckoning",
+}
+_DEGRADED_ESTIMATOR_STATUS_FIELDS = {
+    "cs_ev_yaw_fault",
+    "cs_gnss_yaw_fault",
+    "cs_gps_yaw_fault",
+    "cs_mag_fault",
+    "cs_mag_field_disturbed",
+    "cs_rng_fault",
+    "cs_rng_stuck",
+}
 
 
 def _timestamp_ns(timestamp_us: int) -> int:
@@ -115,6 +134,74 @@ def _find_dataset(ulog, topic: str, instance: int):
         if d.name == topic and d.multi_id == instance:
             return d
     return None
+
+
+def _derive_px4_estimator_state(flag_values: dict[str, bool]) -> tuple[str, list[str]]:
+    """Map PX4 estimator-status booleans into the project's trust states."""
+    critical_flags = sorted(
+        name for name, value in flag_values.items()
+        if value and (
+            name.startswith("fs_")
+            or name.startswith("reject_")
+            or name in _CRITICAL_ESTIMATOR_STATUS_FIELDS
+        )
+    )
+    degraded_flags = sorted(
+        name for name, value in flag_values.items()
+        if value and name in _DEGRADED_ESTIMATOR_STATUS_FIELDS
+    )
+
+    if critical_flags:
+        return "UNTRUSTED", critical_flags + degraded_flags
+    if degraded_flags:
+        return "DEGRADED", degraded_flags
+    return "TRUSTED", []
+
+
+def load_estimator_status_flags_df(
+    ulog,
+    t0_ns: int,
+    topic: str = ESTIMATOR_STATUS_FLAGS_TOPIC,
+    instance: int = 0,
+) -> pd.DataFrame:
+    """Load PX4 estimator_status_flags and derive a comparable trust state.
+
+    PX4 publishes many control-state booleans whose "true" value is healthy
+    (for example, "GPS fusion enabled"), so this loader only treats a narrow
+    subset of known fault/reject/dead-reckoning flags as alert-worthy.
+    """
+    dataset = _find_dataset(ulog, topic, instance)
+    if dataset is None:
+        return pd.DataFrame(
+            columns=["t", "px4_state", "px4_alert", "px4_active_flags"]
+        )
+
+    data = dataset.data
+    n = len(data["timestamp"])
+    timestamp_ns = np.asarray(data["timestamp"][:n], dtype=np.int64) * _US_TO_NS
+    t = (timestamp_ns - t0_ns) * 1e-9
+
+    flag_columns = sorted(
+        name for name in data
+        if name.startswith(("cs_", "fs_", "reject_"))
+    )
+
+    rows: list[dict[str, object]] = []
+    for i in range(n):
+        row = {"t": float(t[i])}
+        flag_values = {}
+        for name in flag_columns:
+            value = bool(data[name][i])
+            row[name] = value
+            flag_values[name] = value
+
+        px4_state, active_flags = _derive_px4_estimator_state(flag_values)
+        row["px4_state"] = px4_state
+        row["px4_alert"] = px4_state != "TRUSTED"
+        row["px4_active_flags"] = "|".join(active_flags)
+        rows.append(row)
+
+    return pd.DataFrame(rows)
 
 
 def load_local_position_df(
