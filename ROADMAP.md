@@ -57,10 +57,10 @@ contract and the future hardware boundary from real software requirements.
 - [x] Identify high-rate deterministic operations (timestamping, FIFO, innovation calc, thresholding, state machine) — covered in the partition doc's function inventory (§7/§8.2), and now a full dedicated doc: `docs/high_rate_deterministic_operations.md` (`60cc46e`), per-operation hardware-suitability breakdown confirming Timestamp and Stream-Health Monitor as the first candidate
 
 ### Week 3
-- [ ] Map PX4 ULog fields to future hardware inputs
-- [ ] Measure real message rates from SITL
-- [ ] Identify data unavailable through plain MAVLink
-- [ ] `docs/future_integrity_coprocessor.md` (only if justified by real data — do not speculate ahead of measurements)
+- [x] Map PX4 ULog fields to future hardware inputs — `docs/px4_topic_mapping.md` (`27bccd5`), full per-topic candidate-field mapping across `sensor_combined`, `sensor_gps`, `vehicle_gps_position`, `vehicle_attitude`, `vehicle_local_position`, `estimator_innovations`/`_variances`/`_test_ratios`, `estimator_aid_src_gnss_*`, `estimator_status`, `estimator_gps_status`. All names marked explicitly as candidates, not final. **Flags a real open issue inline (§4): D's `px4_adapter.py` uses `vehicle_gps_position` for the actual pipeline, but H's doc treats `sensor_gps` as the real receiver stream and says the two need comparing before either is frozen — unresolved, needs a team decision.**
+- [x] Measure real message rates from SITL — same doc: IMU/`sensor_combined` ~250Hz, `sensor_gps` ~1.008Hz, `vehicle_gps_position` ~31.25Hz, `vehicle_attitude` ~250Hz, `vehicle_local_position` ~125Hz, `estimator_innovations` ~125Hz. Independently corroborates D's/N's earlier measured-rate findings.
+- [x] Identify data unavailable through plain MAVLink — `docs/mavlink_gap_analysis.md` (`27bccd5`), careful and well-reasoned: correctly avoids overclaiming "MAVLink can't do this," instead documents specifically which estimator-aid/innovation fields weren't observed as individual MAVLink messages in QGroundControl vs the richer ULog data, and separately flags that QGC-observed MAVLink rates are notably lower than internal PX4 rates (e.g. `ATTITUDE` ~53.7Hz vs `vehicle_attitude` ULog ~250Hz) — a stream-health monitor must not use MAVLink-observed rates as ground truth for internal PX4 timing.
+- [x] `docs/future_integrity_coprocessor.md` (only if justified by real data — do not speculate ahead of measurements) — merged `27bccd5`, built on the above two docs' real measurements rather than ahead of them.
 
 ### Week 4
 - [ ] Validate sensor-rate assumptions end to end
@@ -205,7 +205,7 @@ if it beats that baseline.
 - [x] Work with Person N on TRUSTED/DEGRADED/UNTRUSTED/LOST transitions — `apply_monitor_state()`, single source of truth for trust state per `ekf.py`'s docstring
 
 ### Week 3
-- [ ] Compare detector output against PX4's own estimator status flags — code path implemented (`experiments/week3_aiml_evaluation.ipynb`'s real-log replay section, `src/benchmark.py`), merged `ef5024c`, but **not yet executed** — A had no `.ulg` file locally to run it against. D's real logs live on WSL only, not shared. Needs a log handed to A (or A running their own SITL) before this is actually done.
+- [ ] Compare detector output against PX4's own estimator status flags — code path implemented (`experiments/week3_aiml_evaluation.ipynb`'s real-log replay section, `src/benchmark.py`), merged `ef5024c`, but **not yet executed**. D shared a real `.ulg` file directly with A.
 - [x] Precision / recall / false alarms / misses / detection delay computed — `src/benchmark.py` (`ef5024c`), real columns confirmed in code (`precision`, `recall`, `miss_rate`, alongside D's existing `detected`/`detection_time_s`/`false_alarm`). Synthetic results: dropout/jump/stale-fix/bias-drift all detected (delays 0.2s–7.4s), delay/jitter faults still missed — matches the earlier note that these may need threshold tuning.
 - [ ] Determine whether simple rules are sufficient
 
