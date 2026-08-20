@@ -205,8 +205,8 @@ if it beats that baseline.
 - [x] Work with Person N on TRUSTED/DEGRADED/UNTRUSTED/LOST transitions — `apply_monitor_state()`, single source of truth for trust state per `ekf.py`'s docstring
 
 ### Week 3
-- [ ] Compare detector output against PX4's own estimator status flags
-- [ ] Precision / recall / false alarms / misses / detection delay computed
+- [ ] Compare detector output against PX4's own estimator status flags — code path implemented (`experiments/week3_aiml_evaluation.ipynb`'s real-log replay section, `src/benchmark.py`), merged `ef5024c`, but **not yet executed** — A had no `.ulg` file locally to run it against. D's real logs live on WSL only, not shared. Needs a log handed to A (or A running their own SITL) before this is actually done.
+- [x] Precision / recall / false alarms / misses / detection delay computed — `src/benchmark.py` (`ef5024c`), real columns confirmed in code (`precision`, `recall`, `miss_rate`, alongside D's existing `detected`/`detection_time_s`/`false_alarm`). Synthetic results: dropout/jump/stale-fix/bias-drift all detected (delays 0.2s–7.4s), delay/jitter faults still missed — matches the earlier note that these may need threshold tuning.
 - [ ] Determine whether simple rules are sufficient
 
 ### Week 4
