@@ -1,5 +1,13 @@
 # Data Rate Budget
 
+> **Update (Week 3):** this document is the original *synthetic-scenario*
+> baseline (50Hz IMU / 5Hz GNSS). Real PX4 SITL measurements now exist at
+> `docs/px4_data_rate_budget_H.md` (250Hz IMU; GNSS split across
+> `sensor_gps` ~1Hz and `vehicle_gps_position` ~31Hz, not yet reconciled
+> into one number). The two documents have not been merged - do that
+> only after the team resolves which GNSS topic is canonical (see the
+> note in `docs/px4_topic_mapping.md` section 4).
+
 ## 1. Purpose
 
 This document records the measured data rates for the current healthy
