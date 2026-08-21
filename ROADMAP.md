@@ -205,9 +205,9 @@ if it beats that baseline.
 - [x] Work with Person N on TRUSTED/DEGRADED/UNTRUSTED/LOST transitions — `apply_monitor_state()`, single source of truth for trust state per `ekf.py`'s docstring
 
 ### Week 3
-- [ ] Compare detector output against PX4's own estimator status flags — code path implemented (`experiments/week3_aiml_evaluation.ipynb`'s real-log replay section, `src/benchmark.py`), merged `ef5024c`, but **not yet executed**. D shared a real `.ulg` file directly with A.
+- [x] Compare detector output against PX4's own estimator status flags — executed on `run_01.ulg` (27,010 samples @ 250 Hz, 95.15% state agreement with PX4 `estimator_status_flags`, 3.61% nominal false alarm rate concentrated in initial filter convergence transient), artifacts in `reports/week3_aiml_px4_replay_summary.csv` and `docs/week3_report_A.md`.
 - [x] Precision / recall / false alarms / misses / detection delay computed — `src/benchmark.py` (`ef5024c`), real columns confirmed in code (`precision`, `recall`, `miss_rate`, alongside D's existing `detected`/`detection_time_s`/`false_alarm`). Synthetic results: dropout/jump/stale-fix/bias-drift all detected (delays 0.2s–7.4s), delay/jitter faults still missed — matches the earlier note that these may need threshold tuning.
-- [ ] Determine whether simple rules are sufficient
+- [x] Determine whether simple rules are sufficient — full writeup in `docs/week3_report_A.md` and `reports/week3_aiml_initial_summary.md`. **Conclusion: YES for v0.** Deterministic chi-square gating and stream timeouts reliably catch all primary failure modes, match PX4 status >95%, and align with Person H's hardware coprocessor partition without ML inference overhead. Week 4 will evaluate lightweight statistical accumulation (CUSUM) for sub-threshold timing faults.
 
 ### Week 4
 - [ ] Freeze the detector
