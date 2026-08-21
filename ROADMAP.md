@@ -20,7 +20,11 @@ list, it goes in `later-ideas.md`, not into code.
 - [ ] Which faults do we miss?
 - [ ] Detection delay measured
 - [ ] False-alarm rate measured
-- [ ] Confidence correlates with actual error?
+- [ ] Confidence correlates with actual error? — note going in: our EKF
+      disagrees with PX4's own estimate by ~17x on a real yawing flight
+      (`docs/px4_comparison.md`); root cause hypothesized but not
+      confirmed. Resolve or at least understand this before answering
+      this question.
 - [ ] What does our system show that PX4 status doesn't?
 - [ ] Does any customer care?
 - [ ] Will anyone provide real logs or platform access?
@@ -93,10 +97,18 @@ it, don't just extend it. Nobody else touches this file's math.
 ### Week 3
 - [x] Map PX4 SITL data into estimator schema — `ekf.py` now matches GNSS to IMU via `pandas.merge_asof()` with configurable tolerance (`b9b6372`), resolving the exact-match limitation flagged after D's stage-2 conversion work. Verified: `test_run_estimator_matches_gnss_on_independent_clock` + 60/60 suite passing.
 - [x] Run estimator on ULog-derived data — `scripts/run_real_pipeline.py` (`ba3741b`), full ULog→EKF→ground-truth chain. **Result against real log: 76,422/79,822 rows matched (95.7%), RMSE 1.78cm, max error 4.96cm.** Two real bugs caught and fixed during this: a µs/ns timestamp-conversion bug (catastrophic float cancellation, was silently producing 0 matched rows) and a match-tolerance-borrowed-from-wrong-stream bug (ground truth is ~50Hz, tolerance was set from IMU's 4ms dt).
-- [ ] Compare against PX4's own estimate — document disagreement, don't claim superiority yet
+- [x] Compare against PX4's own estimate — document disagreement, don't claim superiority yet — `docs/px4_comparison.md` + `scripts/compare_against_px4.py` (`2edc7a5`). Real flight, `run_01.ulg`, full 360° yaw range. **PX4 vs ground truth: 50.13cm RMSE (healthy, expected). Our EKF vs PX4: 866.84cm RMSE — a ~17x gap**, on a flight with genuine rotation, not just translation. Explicitly not claimed as "our filter is worse" — flagged as a likely structural bug: leading hypothesis is that `px4_conversion.py`'s `convert_imu_samples()` never rotates body-frame accel into the NED world frame the EKF assumes (a documented Week1 simplification, valid for synthetic data which never yaws, likely invalid here). **Hypothesis only, not confirmed** — two concrete follow-ups proposed and not yet run (yaw-vs-disagreement correlation plot; a near-zero-yaw rerun). **This is a real open Week4 risk, not a closed item — see Week4 decision gate below.**
 - [x] Confirm which inputs are raw vs already-fused by PX4 — `docs/px4_raw_vs_fused.md` (`b9b6372`), N's independent inspection of the same real log confirms D's `px4_measured_topics.md` findings (sensor_combined @ ~244Hz, non-gravity-compensated accel)
 
 ### Week 4
+- [ ] **Investigate the 17x EKF-vs-PX4 disagreement found in Week3
+      (`docs/px4_comparison.md`) before doing anything else this week.**
+      Confirm or rule out the unrotated-body-frame-accel hypothesis
+      (`px4_conversion.py`'s `convert_imu_samples()`) using N's proposed
+      follow-ups: correlate disagreement against yaw over time on the
+      existing `run_01.ulg` data, and/or rerun against a near-zero-yaw
+      log. This blocks "freeze estimator parameters" below — freezing
+      before this is understood risks freezing a real bug.
 - [ ] Upgrade to proper 3D state representation (attitude) if not already done
 - [ ] Add barometer only after GNSS/IMU is stable
 - [ ] Add magnetometer only after documenting its failure mode
