@@ -5,7 +5,7 @@ PX4 against ground truth, using a real SITL log.
 Usage:
     python scripts/compare_against_px4.py /path/to/log.ulg
 
-"See docs/px4_comparison.md for current findings." 
+"See docs/px4_comparison.md for current findings."
 
 Known caveat: vehicle_local_position_groundtruth's xy_valid field has
 been observed to be 0 for 100% of samples across every real PX4/Gazebo
