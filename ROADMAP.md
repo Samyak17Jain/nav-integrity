@@ -228,11 +228,45 @@ it, don't just extend it. Nobody else touches this file's math.
       known scope boundary and move on)? Either way, this no longer
       blocks "freeze estimator parameters" on unresolved investigation
       - it's a scope call for N/the team now.
-- [ ] Upgrade to proper 3D state representation (attitude) if not already done
-- [ ] Add barometer only after GNSS/IMU is stable
-- [ ] Add magnetometer only after documenting its failure mode
-- [ ] Freeze estimator parameters — no more tuning after this
-- [ ] Present estimator in the customer demo
+- [x] Upgrade to proper 3D state representation (attitude) if not already done
+      — implemented 2026-08-25 as `src/ekf_3d.py` (`EKF3D`), a NEW
+      module, not an in-place rewrite of `src/ekf.py` (kept
+      byte-for-byte unchanged, to avoid risking the already-validated
+      2D pipeline this whole sprint's real-log work depends on). 16-state
+      (3D position/velocity/accel-bias + quaternion + gyro-bias),
+      gravity-compensated body->NED rotation (gravity sign re-derived
+      and cross-checked against `src/px4_conversion.py`'s real-log-
+      validated work this same sprint), numerically-differentiated
+      Jacobians (deliberate correctness-first choice over hand-derived
+      analytic ones — see `docs/estimator_design.md` §9 for the full
+      reasoning). 24 unit tests, including physics sanity checks
+      (stationary vehicle stays put, kinematics match, gyro rotates
+      attitude correctly) and a real bug caught and fixed by testing
+      (magnetometer heading sign error). Explicitly NOT wired to
+      `src/simulator.py` or the real PX4 pipeline — see
+      `docs/estimator_design.md` §9 for exactly why and what that
+      would need; this is estimator math only, reviewed and decided on
+      by the team before any pipeline integration.
+- [x] Add barometer only after GNSS/IMU is stable — GNSS/IMU stability
+      confirmed this sprint (`docs/px4_comparison.md`'s resolution).
+      `EKF3D.update_baro()`: direct altitude measurement (altitude =
+      `-pz`), no pressure/temperature model (deliberately out of scope
+      — see `src/ekf_3d.py`'s docstring for why). Unit tested.
+- [x] Add magnetometer only after documenting its failure mode —
+      `docs/magnetometer_failure_modes.md` written FIRST, per this
+      item's explicit ordering. `EKF3D.update_mag_heading()`:
+      tilt-compensated heading (not full 3-axis field fusion — see the
+      failure-modes doc for why). Unit tested, including the tilt-
+      compensation math specifically (roll/pitch used, yaw deliberately
+      excluded to avoid circularity) — this is exactly where a real
+      sign bug was caught and fixed during testing.
+- [ ] Freeze estimator parameters — no more tuning after this. Left
+      open deliberately: this is the team's decision to make, not
+      something to declare unilaterally — see the Week4 decision gate
+      above.
+- [ ] Present estimator in the customer demo — left open; presentation
+      prep, not something meaningfully "implemented" ahead of the
+      team's decision on scope/direction.
 
 ---
 

@@ -184,4 +184,78 @@ reason.
 - [ ] Consider warm-starting velocity from the first two GNSS fixes to
       shorten the startup transient, if Week 2 fault scenarios need faster
       convergence
-- [ ] 3D/orientation implementation itself — scoped above, not started
+- [x] 3D/orientation implementation itself — implemented Week 4
+      (2026-08-25), `src/ekf_3d.py`. See section 9 below for what
+      changed from this section's original sketch and what's still
+      not done.
+
+## 9. Week 4: 3D/orientation implemented as a new module, not in-place
+
+Implemented as `src/ekf_3d.py` (`EKF3D` class), not as changes to
+`src/ekf.py`. `src/ekf.py` is byte-for-byte unchanged. Reasoning:
+the entire real-log/synthetic-scenario pipeline validated this sprint
+(the 866.84cm → 627.27cm EKF-vs-PX4 investigation, `docs/px4_comparison.md`,
+every Week1-4 benchmark) depends on `EKF`/`run_estimator()`'s exact
+current behavior — rewriting in place risked silently regressing
+already-validated results for no benefit, given the new capability
+isn't wired to a data pipeline yet anyway (see below). N/the team can
+review `ekf_3d.py` and decide whether/how to merge or supersede the
+2D filter.
+
+**State**, extending this section's original 9-element sketch to 16:
+```
+x = [px, py, pz, vx, vy, vz, bax, bay, baz, qw, qx, qy, qz, bgx, bgy, bgz]^T
+```
+Position/velocity/accel-bias extended to 3D exactly as sketched
+("mechanical", per this doc's original wording). Orientation added as
+a full quaternion (not the minimal 3-element error-state alternative
+this section also mentioned) plus gyro bias, per the original sketch.
+
+**Gravity sign**, resolved per this section's explicit caveat ("needs
+to be derived carefully against NED specifically... when this section
+is actually implemented"): `a_world = R(q) @ a_body_true + g_NED` with
+`g_NED = [0, 0, +9.81]` (down-positive). Verified: at rest and level,
+raw specific force ≈ `[0,0,-9.81]` (matches `docs/px4_raw_vs_fused.md`'s
+measured value), giving `a_world = [0,0,-9.81] + [0,0,+9.81] = 0` —
+correctly zero true acceleration for a stationary vehicle. Same
+NED-down-positive convention already real-log-validated in
+`src/px4_conversion.py` this same sprint.
+
+**Jacobians: numeric, not analytic.** This section anticipated
+"`F` must be recomputed as a true Jacobian... has to be derived rather
+than just written down directly." Implemented via central finite
+differences of the single, literally-written process/measurement
+functions, rather than a hand-derived analytic Jacobian — a deliberate
+correctness-first choice for a from-scratch 16-state nonlinear filter,
+where a hand-derived Jacobian is easy to get subtly wrong in ways hard
+to catch by testing alone. See `src/ekf_3d.py`'s module docstring for
+the full reasoning and the performance tradeoff (negligible at this
+project's data rates).
+
+**Sensors added**: `EKF3D.update_baro()` (direct altitude measurement,
+no pressure/temperature model) and `EKF3D.update_mag_heading()`
+(tilt-compensated heading, not full 3-axis field fusion — see
+`docs/magnetometer_failure_modes.md`, written first per ROADMAP's
+requirement).
+
+**Known simplification, confirmed by testing, not just theoretical:**
+this is a full-quaternion (not error-state) EKF — the quaternion block
+of `P` is over-parameterized (4 elements for 3 rotational DOF).
+`tests/test_ekf_3d.py` found this causes real instability under
+specific conditions (repeated aggressive corrections with large
+initial quaternion uncertainty can diverge rather than converge). A
+single update behaves correctly. Worth a proper error-state
+formulation before this goes beyond prototype status.
+
+**Explicitly not done**: wiring `EKF3D` to `src/simulator.py` (2D-only,
+generates no gyro/attitude/altitude/magnetometer data) or the real PX4
+pipeline (`src/px4_adapter.py` currently only carries yaw-rate gyro,
+not the full 3-axis `gx/gy/gz` this class needs, and there's no
+barometer/magnetometer ingestion at all). That's a separate,
+larger integration task touching `data_io.py`/`interfaces.py`/
+`simulator.py` — shared, foundational schemas — needing its own team
+decision, not something to bolt on silently alongside the estimator
+math itself. `EKF3D.predict()` takes plain body-frame accel/gyro
+arrays directly (matching how `EKF.predict()` already works), so it's
+complete and testable in isolation without resolving that question
+first.
