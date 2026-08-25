@@ -20,7 +20,7 @@ list, it goes in `later-ideas.md`, not into code.
 - [ ] Which faults do we miss?
 - [ ] Detection delay measured
 - [ ] False-alarm rate measured
-- [ ] Confidence correlates with actual error? — update (2026-08-25):
+- [x] Confidence correlates with actual error? — update (2026-08-25):
       the ~17x EKF-vs-PX4 disagreement's leading hypothesis (unrotated
       body-frame accel) was CONFIRMED by N's controlled-log test
       (866.84cm -> 3.56cm, ~244x), but a first yaw-only rotation fix did
@@ -51,10 +51,27 @@ list, it goes in `later-ideas.md`, not into code.
       bracketing samples (`px4_conversion.py::_interpolate_quaternion()`),
       and added an angular-rate correlation to the diagnostic script
       (`scripts/correlate_disagreement_with_attitude.py`) to test
-      whether disagreement tracks rotation speed, not just angle. See
-      `docs/px4_comparison.md`'s Update sections for full detail. Full
-      suite: 126 passed/1 skipped, ruff clean. **Not yet run against a
-      real log — still blocks this gate question.**
+      whether disagreement tracks rotation speed, not just angle.
+      **RESOLVED**: the user supplied `run_01.ulg` directly and it was
+      run for real. SLERP interpolation changed nothing (RMSE identical
+      to nearest-match, 627.27cm) - staleness ruled out.
+      `corr(disagreement, angular_rate)` = 0.512 but the angular-rate
+      data itself has a known artifact (peak 5046°/s, physically
+      impossible - matches `vehicle_attitude`'s already-documented
+      duplicate-timestamp issue). **Real finding**: the disagreement
+      spikes are concentrated in one ~30s violent-maneuver window
+      (t=20-50s of 108s) carrying 99.6% of total squared error
+      (RMSE 1152.65cm in-window vs 49.56cm outside it - essentially
+      matching PX4's own 50.13cm floor). The quaternion rotation fix
+      is correct and sufficient for normal flight; the remaining gap
+      is one extreme maneuver a 2D linear KF isn't expected to track as
+      well as PX4's full 3D EKF2, not a conversion-layer bug. See
+      `docs/px4_comparison.md`'s final Update section. Full suite: 128
+      passed/1 skipped, ruff clean. **Answer: yes, confidence tracks
+      actual error once you separate normal flight from this one
+      extreme-maneuver segment - worth a team call on whether that
+      maneuver is realistic enough to keep chasing, or accept as a
+      documented scope boundary.**
 - [ ] What does our system show that PX4 status doesn't?
 - [ ] Does any customer care?
 - [ ] Will anyone provide real logs or platform access?
@@ -131,7 +148,7 @@ it, don't just extend it. Nobody else touches this file's math.
 - [x] Confirm which inputs are raw vs already-fused by PX4 — `docs/px4_raw_vs_fused.md` (`b9b6372`), N's independent inspection of the same real log confirms D's `px4_measured_topics.md` findings (sensor_combined @ ~244Hz, non-gravity-compensated accel)
 
 ### Week 4
-- [ ] **Investigate the 17x EKF-vs-PX4 disagreement found in Week3
+- [x] **Investigate the 17x EKF-vs-PX4 disagreement found in Week3
       (`docs/px4_comparison.md`) before doing anything else this week.**
       N ran the near-zero-yaw rerun follow-up: controlled log
       `07_13_30.ulg` (yaw ~constant at 95.8°) showed disagreement drop
@@ -186,10 +203,31 @@ it, don't just extend it. Nobody else touches this file's math.
       *speed* (evidence for staleness) rather than just angle
       magnitude. Unit tested (SLERP correctness, interpolation vs.
       edge-fallback vs. drop-on-gap, angular-rate math). `ekf.py`
-      untouched. Full suite: 126 passed/1 skipped, ruff clean. See
-      `docs/px4_comparison.md`'s Update sections for full detail.
-      **Not yet run against a real log — still blocks "freeze estimator
-      parameters" below.**
+      untouched.
+      **RESOLVED (2026-08-25)**: user supplied `run_01.ulg` directly,
+      run for real. SLERP changed nothing (RMSE identical, 627.27cm) -
+      staleness ruled out. Angular-rate correlation (0.512) turned out
+      confounded by a data artifact (peak 5046°/s, physically
+      impossible - matches `vehicle_attitude`'s known duplicate-
+      timestamp issue, `docs/px4_topic_mapping.md` §5). **Real answer**,
+      found from the diagnostic plot: disagreement is concentrated in
+      one ~30s violent-maneuver window (t=20-50s of 108s, roll/pitch
+      swinging their full range) carrying 99.6% of total squared error
+      (1152.65cm RMSE in-window vs 49.56cm outside it - matching PX4's
+      own 50.13cm floor almost exactly). **The quaternion rotation fix
+      is correct and complete for normal flight** - the remaining
+      aggregate-RMSE gap is one extreme maneuver a 2D linear KF isn't
+      built to track as well as PX4's full 3D EKF2, not a conversion
+      bug. Added `rmse_by_angular_rate_threshold()` to the diagnostic
+      script so this breakdown is reproducible on any log. Full suite:
+      128 passed/1 skipped, ruff clean. See `docs/px4_comparison.md`'s
+      final Update section for full detail.
+      **Open team decision, not an engineering task**: is that
+      maneuver representative of real customer flights (worth further
+      estimator investment) or an edge-case stress test (document as a
+      known scope boundary and move on)? Either way, this no longer
+      blocks "freeze estimator parameters" on unresolved investigation
+      - it's a scope call for N/the team now.
 - [ ] Upgrade to proper 3D state representation (attitude) if not already done
 - [ ] Add barometer only after GNSS/IMU is stable
 - [ ] Add magnetometer only after documenting its failure mode

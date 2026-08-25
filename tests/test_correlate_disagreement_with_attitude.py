@@ -125,6 +125,30 @@ def test_attach_angular_rate_merges_onto_disagreement_frame():
     assert result["angular_rate_radps"].iloc[0] == pytest.approx((math.pi / 2) / 0.02, rel=1e-6)
 
 
+def test_rmse_by_angular_rate_threshold_splits_correctly():
+    merged = pd.DataFrame({
+        "disagreement_m": [0.1, 0.2, 10.0, 12.0],
+        "angular_rate_radps": [0.0, 0.1, 5.0, 6.0],
+    })
+
+    result = correlate.rmse_by_angular_rate_threshold(merged, threshold_radps=1.0)
+
+    assert result["low_rate"]["n"] == 2
+    assert result["high_rate"]["n"] == 2
+    assert result["high_rate"]["max_m"] == 12.0
+    # the two high-rate rows (10.0, 12.0) dominate the squared error
+    assert result["high_rate"]["share_of_squared_error"] > 0.99
+
+
+def test_rmse_by_angular_rate_threshold_handles_empty_bucket():
+    merged = pd.DataFrame({"disagreement_m": [0.1, 0.2], "angular_rate_radps": [0.0, 0.1]})
+
+    result = correlate.rmse_by_angular_rate_threshold(merged, threshold_radps=1.0)
+
+    assert result["high_rate"]["n"] == 0
+    assert result["low_rate"]["n"] == 2
+
+
 def test_yaw_cross_check_reports_zero_diff_when_matching(capsys):
     yaw = math.pi / 4
     ulog = _FakeULog([

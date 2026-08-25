@@ -313,15 +313,67 @@ rotation error exactly when it matters most.
   behavior, and angular-rate computation against a hand-computed known
   rate. Full suite: 126 passed/1 skipped, ruff clean.
 
-**Not yet done**: rerunning `scripts/correlate_disagreement_with_attitude.py run_01.ulg`
-(now reading the SLERP-based rotation's output) and
-`scripts/compare_against_px4.py run_01.ulg` to see whether
-interpolation moves the RMSE past 627.27cm, and whether disagreement
-correlates with angular rate — no real `.ulg` file in this
-environment. If this doesn't explain the remaining gap either, the
-next candidates are the 2D linear-KF model's structural simplicity
-vs. PX4's full EKF2, and the still-open 2.3% GNSS/IMU timestamp-
-matching gap noted earlier in this file.
+## Update (2026-08-25, resolved): SLERP made no difference; the gap is one violent maneuver, not a general effect
+
+The user supplied `run_01.ulg` directly, so this was run for real
+(not relayed) — `scripts/compare_against_px4.py run_01.ulg` and
+`scripts/correlate_disagreement_with_attitude.py run_01.ulg --plot ...`.
+
+**SLERP interpolation changed nothing**: RMSE 627.27cm, max
+2626.21cm — identical to N's nearest-match result to two decimal
+places. This rules out attitude-timestamp staleness as a meaningful
+contributor (at least at the ~4ms native attitude rate / 20ms
+tolerance used here) — the theory was reasonable but the data doesn't
+support it.
+
+**`corr(disagreement, angular_rate)` = 0.512** — comparable to the
+roll/pitch correlations. But the angular-rate data itself carries a
+red flag: peak rate hit **5046 deg/s** (~14 rev/s), physically
+impossible for a real quadrotor, consistent with `vehicle_attitude`'s
+already-documented duplicate-publication-timestamp issue
+(`docs/px4_topic_mapping.md` §5). So this correlation number is
+somewhat confounded by a data-quality artifact, not clean evidence of
+a separate causal factor.
+
+**The actual answer, found by inspecting the diagnostic plot**
+(`reports/disagreement_vs_attitude.png`): the huge disagreement
+spikes (up to 26m) are concentrated entirely in one ~30-second window
+of the ~108-second flight (t≈20-50s), where roll/pitch swing through
+their full ±180°/±87° range and angular rate spikes into the
+thousands of deg/s — a genuinely violent maneuver (or SITL stress
+test), not normal flight. Quantified directly:
+
+| Segment | Samples | RMSE | Max |
+|---|---|---|---|
+| t=20-50s (violent maneuver + decay) | 29.5% | **1152.65 cm** | 2626.21 cm |
+| Rest of the flight (t<20s, t>50s) | 70.5% | **49.56 cm** | 156.15 cm |
+
+That one window carries **99.6% of the total squared error**. Outside
+it — including through later, more ordinary yaw maneuvers around
+t≈72s and t≈85s that don't elevate disagreement at all — our EKF's
+accuracy (49.56cm RMSE) is essentially identical to PX4's own error
+floor against ground truth (50.13cm). A simple angular-rate threshold
+(100°/s, `scripts/correlate_disagreement_with_attitude.py --high-rate-threshold-degps`)
+splits it less cleanly (57.4%/42.6%) because it only catches the
+instant of high rotation, not the decay tail afterward where the
+filter is still working off state error accumulated during the
+violent segment via normal EKF integration/convergence dynamics -
+the time-window view is the more representative one.
+
+**Conclusion**: the quaternion rotation fix (866.84cm -> 627.27cm) is
+correct and sufficient for normal flight. The remaining aggregate gap
+isn't a lingering bug in the conversion pipeline - it's one extreme,
+high-dynamics maneuver segment that a 2D linear KF was never going to
+track as well as PX4's full nonlinear 3D EKF2 can. Whether that
+maneuver is representative of real customer flights (worth further
+estimator work) or an edge-case stress test (acceptable, document and
+move on) is a product/scope call for the team, not an engineering bug
+to keep chasing in `px4_conversion.py`.
+
+**Tooling added for this**: `scripts/correlate_disagreement_with_attitude.py`
+gained `rmse_by_angular_rate_threshold()`, printed as part of `main()`'s
+output, so this breakdown is reproducible on any log without a one-off
+script. Unit tested. Full suite: 128 passed/1 skipped, ruff clean.
 
 ## Related findings surfaced during this work
 

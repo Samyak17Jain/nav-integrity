@@ -203,10 +203,46 @@ def _save_plot(merged: pd.DataFrame, out_path: str) -> None:
     plt.close(fig)
 
 
+def rmse_by_angular_rate_threshold(merged: pd.DataFrame, threshold_radps: float) -> dict:
+    """Split disagreement into a high-angular-rate segment (>= threshold)
+    and everything else, and report RMSE/max/sample-share/
+    squared-error-share for each.
+
+    Added 2026-08-25 after finding (on run_01.ulg) that the aggregate
+    RMSE is dominated almost entirely by a short high-rate segment: 30%
+    of samples (t=20-50s on that flight) carried 99.6% of the total
+    squared error, with RMSE ~1153cm inside that window vs ~50cm
+    outside it (matching PX4's own ~50cm error floor almost exactly).
+    This makes that split worth computing on any log, not just eyeballing
+    the plot - a single aggregate RMSE number can hide a "normal flight
+    is fine, one extreme maneuver isn't" pattern.
+    """
+    high = merged[merged["angular_rate_radps"] >= threshold_radps]
+    low = merged[merged["angular_rate_radps"] < threshold_radps]
+    total_sq = (merged["disagreement_m"] ** 2).sum()
+
+    def _stats(rows: pd.DataFrame) -> dict:
+        if rows.empty:
+            return {"n": 0, "rmse_m": None, "max_m": None, "share_of_squared_error": None}
+        return {
+            "n": int(len(rows)),
+            "rmse_m": float(np.sqrt((rows["disagreement_m"] ** 2).mean())),
+            "max_m": float(rows["disagreement_m"].max()),
+            "share_of_squared_error": float((rows["disagreement_m"] ** 2).sum() / total_sq) if total_sq > 0 else None,
+        }
+
+    return {"high_rate": _stats(high), "low_rate": _stats(low)}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("ulog_path")
     parser.add_argument("--plot", default=None, help="Optional path to save a diagnostic plot to.")
+    parser.add_argument(
+        "--high-rate-threshold-degps", type=float, default=100.0,
+        help="Angular-rate threshold (deg/s) splitting 'high dynamics' from the rest of the "
+             "flight for the RMSE-share breakdown (default: 100 deg/s).",
+    )
     args = parser.parse_args()
 
     ulog = ULog(args.ulog_path)
@@ -234,6 +270,19 @@ def main() -> None:
         print(f"corr(disagreement, angular_rate): {corr:.3f}  "
               f"({len(rate_rows)} matched samples, tests the timestamp-staleness theory)")
         print(f"angular rate range: 0 to {np.degrees(rate_rows['angular_rate_radps'].max()):.1f} deg/s")
+        threshold_radps = np.radians(args.high_rate_threshold_degps)
+        breakdown = rmse_by_angular_rate_threshold(rate_rows, threshold_radps)
+        print(f"\n=== RMSE split at {args.high_rate_threshold_degps:.0f} deg/s angular rate ===")
+        for label in ("high_rate", "low_rate"):
+            stats = breakdown[label]
+            if stats["n"] == 0:
+                print(f"{label}: no samples")
+                continue
+            print(
+                f"{label}: n={stats['n']} ({stats['n'] / len(rate_rows) * 100:.1f}% of samples), "
+                f"RMSE={stats['rmse_m'] * 100:.2f}cm, max={stats['max_m'] * 100:.2f}cm, "
+                f"{stats['share_of_squared_error'] * 100:.1f}% of total squared error"
+            )
     else:
         print("No angular-rate samples matched - skipping that correlation.")
 
