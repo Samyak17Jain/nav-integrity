@@ -114,9 +114,39 @@ contract and the future hardware boundary from real software requirements.
 - [x] `docs/future_integrity_coprocessor.md` (only if justified by real data — do not speculate ahead of measurements) — merged `27bccd5`, built on the above two docs' real measurements rather than ahead of them.
 
 ### Week 4
-- [ ] Validate sensor-rate assumptions end to end
-- [ ] Companion-computer requirements documented
-- [ ] Final output: chip/co-processor concept backed by measured rates + one candidate hardware block (only if the software case supports it)
+- [x] Validate sensor-rate assumptions end to end — Python golden-model
+      timestamp/stream-health monitor (`docs/week4_report_H.md`),
+      13 unit tests + chronological replay against real PX4/SITL data
+      (IMU 66,247 samples, GNSS 8,041 samples): 18 IMU gaps, 1 GNSS
+      gap, 1 GNSS stale event correctly distinguished from a gap, 0
+      duplicates, 0 out-of-order across the whole real dataset. Gap/
+      stale thresholds (8ms IMU, 64ms/96ms GNSS) derived directly from
+      Week3's measured median intervals, not assumed. **Caveat**: the
+      referenced code (`src/integrity_observer/timestamp_health_monitor.py`,
+      `tests/test_timestamp_health_monitor.py`) and sample CSVs aren't
+      in this repo or any branch — this is H's own reported result,
+      not independently rerun here the way A's `origin/AIML` branch
+      was (merged, tests actually executed, two real report bugs
+      caught in the process). H should push the actual code so it can
+      be verified and merged the same way.
+- [ ] Companion-computer requirements documented — not directly
+      addressed by the two documents H provided this round (spec +
+      validation report cover the monitor's behavior and verification,
+      not companion-MCU requirements specifically). `docs/embedded_deployment_constraints.md`
+      (Week3) touches companion-MCU involvement but isn't a dedicated
+      requirements doc. Left unchecked pending H's confirmation of
+      whether that Week3 doc already covers this or a separate
+      Week4 doc is still coming.
+- [x] Final output: chip/co-processor concept backed by measured rates + one candidate hardware block (only if the software case supports it) —
+      `docs/timestamp_stream_health_monitor_spec.md`: full behavioural
+      spec for the Timestamp & Stream-Health Monitor (the candidate
+      block selected back in Week2's `hw_sw_partition_v0.md`) —
+      monitored streams, thresholds derived from Week3 measurements,
+      state machine (INIT/NOMINAL/DEGRADED/FAULT), fault counters,
+      conceptual I/O, and a verification strategy. Explicitly scoped
+      as an observer only (§14): no sensor fusion, no EKF/actuator
+      involvement, no flight-control authority — matches this
+      project's whole-month scope freeze.
 
 ---
 
