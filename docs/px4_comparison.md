@@ -237,6 +237,33 @@ and report the new RMSE here. **Only if this shows meaningful
 improvement should gravity compensation be attempted next** — per
 team decision, not before.
 
+## Update (2026-08-25, staged fix, part 2 of 2): quaternion rotation confirmed as a real, partial contributor
+
+N reran `run_01.ulg` with the quaternion rotation (still no gravity
+compensation):
+
+| Comparison | Original (no rotation) | Yaw-only rotation | Full quaternion rotation |
+|---|---|---|---|
+| Our EKF vs. PX4 estimate — RMSE | 866.84 cm | 889.32 cm | **627.27 cm** (−27.6% vs. original) |
+| Our EKF vs. PX4 estimate — max | 2395.65 cm | 3428.24 cm | **2626.21 cm** |
+| PX4 estimate vs. ground truth | 50.13 cm | 50.13 cm | 50.13 cm (unchanged, as expected) |
+
+This is a meaningful, real improvement — confirms the incomplete
+(yaw-only) rotation, not the rotation approach itself, was the problem
+with the first fix. It also confirms this is **not the whole story**:
+627.27cm is still >12x PX4's own 50.13cm error floor, so a substantial
+gap remains even with a correct, gimbal-lock-free 3D rotation applied.
+
+**Per team decision, gravity compensation is the next candidate
+contributor** (`sensor_combined`'s accel is still raw, non-gravity-
+compensated specific force — docs/px4_raw_vs_fused.md), to be
+implemented and measured as its own isolated change, not bundled into
+this rotation result, so its individual effect on the remaining
+627.27cm is measurable rather than conflated with the rotation fix.
+Other remaining-gap candidates not yet ruled out: the 2D linear-KF
+model's structural simplicity vs. PX4's full EKF2, and the still-open
+2.3% GNSS/IMU timestamp-matching gap noted earlier in this file.
+
 ## Related findings surfaced during this work
 
 - `load_local_position_df()`'s `require_valid=True` default previously

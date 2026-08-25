@@ -35,12 +35,16 @@ list, it goes in `later-ideas.md`, not into code.
       `px4_conversion.py::convert_imu_samples()` rotates using the full
       quaternion instead of yaw-only trig - reduces exactly to the old
       yaw-only result when level (unit tested). No gravity compensation
-      yet, by design. See `docs/px4_comparison.md`'s "staged fix, part
-      1 of 2" section. **Part 2 still open**: rerun `run_01.ulg` with
-      this quaternion rotation and compare against both the 866.84cm
-      and 889.32cm baselines — needs the real log file. Gravity
-      compensation only proceeds if this shows real improvement.
-      **Not resolved — still blocks this gate question.**
+      yet, by design. **Part 2 done**: N reran `run_01.ulg` with the
+      quaternion rotation — RMSE 866.84cm (original) / 889.32cm
+      (yaw-only) -> **627.27cm** (−27.6% vs. original), max error
+      2395.65cm/3428.24cm -> 2626.21cm. Real, meaningful improvement,
+      but still >12x PX4's own 50.13cm error floor — rotation was a
+      real contributor, not the whole story. See
+      `docs/px4_comparison.md`'s "staged fix, part 2 of 2" section.
+      **Next**: gravity compensation, as its own isolated, separately-
+      measured change (not bundled with the rotation result) — per
+      team decision. **Not resolved — still blocks this gate question.**
 - [ ] What does our system show that PX4 status doesn't?
 - [ ] Does any customer care?
 - [ ] Will anyone provide real logs or platform access?
@@ -148,12 +152,18 @@ it, don't just extend it. Nobody else touches this file's math.
       `px4_conversion.py::convert_imu_samples()` now rotates via the
       full quaternion, still with **no gravity compensation** (deferred
       per the staged plan). Reduces exactly to the old yaw-only result
-      when level (unit tested). `ekf.py` untouched throughout. See
+      when level (unit tested). `ekf.py` untouched throughout.
+      **Stage 3 done**: N reran `run_01.ulg` — RMSE 866.84cm (original)
+      / 889.32cm (yaw-only) -> **627.27cm** (−27.6%), max error
+      2395.65cm/3428.24cm -> 2626.21cm. Real improvement, meets the
+      "meaningful improvement" bar the team set, but still >12x PX4's
+      50.13cm floor — rotation alone doesn't close the gap. See
       `docs/px4_comparison.md`'s Update sections for full detail.
-      **Stage 3 (rerun `run_01.ulg` against both baselines) and stage 4
-      (gravity compensation, conditional on stage 3's result) still
-      open — needs the real log file. Still blocks "freeze estimator
-      parameters" below.**
+      **Stage 4 next**: gravity compensation, as its own isolated,
+      separately-measured change per team decision (not bundled with
+      the rotation result, so its individual effect on the remaining
+      627.27cm is measurable). Not yet implemented. Still blocks
+      "freeze estimator parameters" below.
 - [ ] Upgrade to proper 3D state representation (attitude) if not already done
 - [ ] Add barometer only after GNSS/IMU is stable
 - [ ] Add magnetometer only after documenting its failure mode
