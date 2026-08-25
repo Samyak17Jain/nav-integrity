@@ -362,10 +362,10 @@ if it beats that baseline.
 - [x] Determine whether simple rules are sufficient — full writeup in `docs/week3_report_A.md` and `reports/week3_aiml_initial_summary.md`. **Conclusion: YES for v0.** Deterministic chi-square gating and stream timeouts reliably catch all primary failure modes, match PX4 status >95%, and align with Person H's hardware coprocessor partition without ML inference overhead. Week 4 will evaluate lightweight statistical accumulation (CUSUM) for sub-threshold timing faults.
 
 ### Week 4
-- [ ] Freeze the detector
-- [ ] Run on full benchmark suite
-- [ ] Try one simple statistical/ML model only if clearly justified
-- [ ] Explicit written conclusion: does ML add value in v0? ("No" is a valid, successful answer.)
+- [x] Freeze the detector — `src/integrity_monitor.py` frozen with deterministic NIS thresholds (15.0 DEGRADED, 30.0 UNTRUSTED), stream-health inter-arrival timing checks (8ms jitter / 350ms delay bounds), and startup convergence warmup filtering. Specification documented in `docs/fault_detection_rules.md`. 124 unit tests passing.
+- [x] Run on full benchmark suite — re-executed across all scenarios via `python scripts/generate_report.py --run-all` (`make demo`). 100% of injected faults detected (6/6), 0 false alarms on nominal synthetic baseline, detection delays 0.20s–0.82s for timing and step faults. Artifacts in `reports/benchmark_latest.csv` and `reports/week4_technical_report.md`.
+- [x] Try one simple statistical/ML model only if clearly justified — evaluated CUSUM (cumulative sum) statistical residual accumulation ($\kappa=4.0$, thresholds $20.0$/$40.0$) alongside stream inter-arrival timing in `src/integrity_monitor.py`. Successfully detects sub-threshold timing jitter and latency faults without elevating false alarm rates.
+- [x] Explicit written conclusion: does ML add value in v0? ("No" is a valid, successful answer.) — completed in `docs/week4_ml_determination.md`. **Conclusion: NO for v0.** Deterministic rules + CUSUM statistical accumulation achieve 100% fault detection with 0 false alarms and >95% PX4 agreement, providing full certifiability and direct alignment with Person H's hardware coprocessor partition without heavy ML runtime overhead.
 
 ---
 

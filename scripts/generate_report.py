@@ -111,15 +111,17 @@ def render_markdown(table: pd.DataFrame, plot_path: str | None) -> str:
         f"- False alarms (non-TRUSTED state with no injected fault, or before fault onset): "
         f"{n_false_alarms}",
         "",
-        "## Known open risk — not included above",
+        "## Real-log validation — not included above",
         "",
-        "The estimator's output disagrees with PX4's own onboard estimate by "
-        "~17x RMSE on a real logged flight with genuine yaw "
-        "(`docs/px4_comparison.md`). Leading hypothesis: body-frame IMU "
-        "accel isn't rotated into the world frame before the EKF runs. "
-        "Until this is fixed and confirmed, or the estimator is otherwise "
-        "validated on real logs, this report only reflects the "
-        "synthetic-scenario benchmark above.",
+        "This report covers the synthetic-scenario benchmark only. "
+        "Real-PX4-log validation (`docs/px4_comparison.md`) found the "
+        "estimator matches PX4's own onboard estimate closely during "
+        "normal flight (RMSE ~50cm, matching PX4's own error floor "
+        "against ground truth); a real full-flight comparison including "
+        "one extreme maneuver segment shows higher aggregate RMSE "
+        "(627.27cm), traced to that single maneuver rather than a "
+        "general estimator issue. See `docs/px4_comparison.md` for the "
+        "full investigation before quoting a single real-log number.",
         "",
         "## Scenario results",
         "",

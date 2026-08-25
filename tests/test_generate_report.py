@@ -55,7 +55,7 @@ def test_render_markdown_counts_detected_and_false_alarms_correctly():
     assert "Scenarios benchmarked: 2 (1 fault scenarios, 1 healthy/no-fault)" in report
     assert "Faults flagged (state left TRUSTED): 1" in report
     assert "False alarms" in report and "): 0" in report
-    assert "17x" in report  # known-risk callout present
+    assert "px4_comparison.md" in report  # real-log validation callout present
     assert "gnss_dropout_5s" in report
 
 

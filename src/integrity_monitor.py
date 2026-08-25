@@ -1,27 +1,41 @@
-"""Rule-based integrity monitor for Week 2 fault detection.
+"""Rule-based and statistical integrity monitor for fault detection.
 
-This is intentionally a simple baseline: it uses GNSS validity and innovation
-magnitude as the trigger signals. The goal is to get a real state machine into
-place without introducing ML or heavier modeling before the rules are proven.
+This module provides the navigation integrity observer's trust-state logic:
+- Real-time state machine: TRUSTED, DEGRADED, UNTRUSTED, LOST
+- Deterministic gating on normalized innovation squared (NIS)
+- CUSUM (cumulative sum) residual tracking for subtle/persistent timing errors
+- Stream-health inter-arrival timing jitter and latency checks
+- Filter convergence warmup transient suppression
 """
 
 from __future__ import annotations
 
 import math
 
+import numpy as np
 import pandas as pd
 
+# Instantaneous innovation thresholds
 DEGRADED_INNOVATION_THRESHOLD = 15.0
 UNTRUSTED_INNOVATION_THRESHOLD = 30.0
+
+# Timeout and timing health thresholds
 GNSS_TIMEOUT_S = 1.0
+TIMING_JITTER_THRESHOLD_S = 0.008  # > 8ms jitter against nominal dt (e.g. 5Hz/200ms)
+TIMING_DELAY_THRESHOLD_S = 0.35    # > 350ms packet inter-arrival latency
+
+# CUSUM parameters for sub-threshold anomaly accumulation
+CUSUM_KAPPA = 4.0                  # allowance parameter (E[NIS] ~ 2.0 on healthy)
+CUSUM_DEGRADED_THRESHOLD = 20.0    # cumulative threshold for degraded state
+CUSUM_UNTRUSTED_THRESHOLD = 40.0   # cumulative threshold for untrusted state
+DEFAULT_WARMUP_PERIOD_S = 0.0
 
 
 def _has_valid_gnss_fix(t_seconds: float, gnss_df: pd.DataFrame) -> bool:
     """Return whether GNSS is still fresh within the valid-fix timeout window.
 
-    The monitor owns the trust-state logic, and the rule here is intentionally
-    simple: a valid GNSS fix remains valid until the timeout expires. A single
-    exact-tick packet match is not enough to represent long-term liveness.
+    The monitor owns the trust-state logic: a valid GNSS fix remains valid until
+    the timeout expires. A single exact-tick packet match is not required.
     """
     if gnss_df.empty:
         return False
@@ -40,59 +54,147 @@ def _has_valid_gnss_fix(t_seconds: float, gnss_df: pd.DataFrame) -> bool:
     return (t_seconds - float(last_valid_time)) <= GNSS_TIMEOUT_S
 
 
-def evaluate_state(has_gnss: bool, innovation_norm: float | None) -> str:
-    """Return a trust state from the Week 2 baseline rule set.
+def evaluate_state(
+    has_gnss: bool,
+    innovation_norm: float | None = None,
+    cusum_stat: float | None = None,
+    is_timing_valid: bool = True,
+    is_warmup: bool = False,
+) -> str:
+    """Return a trust state from the frozen Week 4 rule & statistical monitor.
 
-    Priority order is important:
+    Priority order:
     1. No valid GNSS => LOST
-    2. Valid GNSS with no innovation value => TRUSTED
-    3. Innovation >= 20.0 => UNTRUSTED
-    4. Innovation >= 6.0 => DEGRADED
+    2. Filter warmup active => TRUSTED
+    3. High instantaneous innovation (>=30) or high CUSUM (>=40) => UNTRUSTED
+    4. Elevated innovation (>=15), elevated CUSUM (>=20), or timing anomaly => DEGRADED
     5. Otherwise => TRUSTED
-
-    This keeps the logic intentionally simple and leaves the estimator math
-    itself untouched in src/ekf.py.
     """
     if not has_gnss:
         return "LOST"
 
-    if innovation_norm is None:
+    if is_warmup:
         return "TRUSTED"
 
-    if innovation_norm >= UNTRUSTED_INNOVATION_THRESHOLD:
+    # Severe innovation spike
+    if innovation_norm is not None and innovation_norm >= UNTRUSTED_INNOVATION_THRESHOLD:
         return "UNTRUSTED"
-    if innovation_norm >= DEGRADED_INNOVATION_THRESHOLD:
+
+    # Severe CUSUM accumulation
+    if cusum_stat is not None and cusum_stat >= CUSUM_UNTRUSTED_THRESHOLD:
+        return "UNTRUSTED"
+
+    # Moderate innovation spike
+    if innovation_norm is not None and innovation_norm >= DEGRADED_INNOVATION_THRESHOLD:
         return "DEGRADED"
+
+    # Moderate CUSUM accumulation
+    if cusum_stat is not None and cusum_stat >= CUSUM_DEGRADED_THRESHOLD:
+        return "DEGRADED"
+
+    # Timing stream fault (inter-arrival jitter, latency, out-of-order)
+    if not is_timing_valid:
+        return "DEGRADED"
+
     return "TRUSTED"
 
 
-def apply_monitor_state(estimate_df: pd.DataFrame, gnss_df: pd.DataFrame) -> pd.DataFrame:
-    """Assign a trust state to each estimate row based on GNSS validity and NIS.
+def apply_monitor_state(
+    estimate_df: pd.DataFrame,
+    gnss_df: pd.DataFrame,
+    warmup_period_s: float = DEFAULT_WARMUP_PERIOD_S,
+    enable_timing_check: bool = True,
+    enable_cusum: bool = True,
+) -> pd.DataFrame:
+    """Assign a trust state to each estimate row based on GNSS validity, NIS, and timing.
 
     This is the boundary-layer integration point: it consumes EKF outputs from
-    the estimate DataFrame and GNSS validity metadata from gnss_df, then applies
-    the rule-based monitor without changing the estimator math in src/ekf.py.
-
-    A valid GNSS condition is based on whether the last valid fix is still within
-    the configured timeout window, not whether a packet happened to land on the
-    exact same timestamp.
+    the estimate DataFrame and GNSS validity/timing metadata from gnss_df, then
+    applies the frozen rule-based & CUSUM monitor without altering the estimator math.
     """
     result = estimate_df.copy()
     if "t" not in result.columns or len(result) == 0:
         return result
 
+    t0 = float(result["t"].iloc[0])
+
+    # Precompute GNSS packet inter-arrival timing health
+    gnss_timing_health: dict[float, bool] = {}
+    if not gnss_df.empty and "t" in gnss_df.columns:
+        gnss_times = pd.to_numeric(gnss_df["t"], errors="coerce").dropna().values
+        if len(gnss_times) > 1:
+            dt_series = np.diff(gnss_times)
+            pos_diffs = dt_series[dt_series > 0]
+            nominal_dt = float(np.median(pos_diffs)) if len(pos_diffs) > 0 else 0.2
+
+            for i, t_val in enumerate(gnss_times):
+                if i == 0:
+                    gnss_timing_health[float(t_val)] = True
+                else:
+                    dt = float(t_val - gnss_times[i - 1])
+                    is_ok = (
+                        (dt > 0)
+                        and (abs(dt - nominal_dt) <= TIMING_JITTER_THRESHOLD_S)
+                        and (dt <= TIMING_DELAY_THRESHOLD_S)
+                    )
+                    gnss_timing_health[float(t_val)] = is_ok
+        elif len(gnss_times) == 1:
+            gnss_timing_health[float(gnss_times[0])] = True
+
+    # Precompute valid GNSS timestamps
+    gnss_times_valid = np.array([])
+    if not gnss_df.empty and "t" in gnss_df.columns:
+        g_times = pd.to_numeric(gnss_df["t"], errors="coerce")
+        valid_mask = gnss_df.get("valid", pd.Series([True] * len(gnss_df))).fillna(True).astype(bool)
+        gnss_times_valid = g_times[valid_mask].dropna().values
+
     states: list[str] = []
+    cusum_s = 0.0
+
     for _, row in result.iterrows():
         t_seconds = float(row["t"])
-        has_gnss = _has_valid_gnss_fix(t_seconds, gnss_df)
+        is_warmup = (t_seconds - t0) < warmup_period_s
 
+        # Check GNSS fix freshness
+        if len(gnss_times_valid) == 0:
+            has_gnss = False
+        else:
+            valid_le = gnss_times_valid[gnss_times_valid <= t_seconds]
+            if len(valid_le) == 0:
+                has_gnss = False
+            else:
+                has_gnss = (t_seconds - float(valid_le.max())) <= GNSS_TIMEOUT_S
+
+        # Check timing health of most recent GNSS fix
+        is_timing_valid = True
+        if enable_timing_check and len(gnss_timing_health) > 0:
+            recent_gnss_times = [gt for gt in gnss_timing_health.keys() if gt <= t_seconds]
+            if recent_gnss_times:
+                last_gt = max(recent_gnss_times)
+                if (t_seconds - last_gt) <= GNSS_TIMEOUT_S:
+                    is_timing_valid = gnss_timing_health[last_gt]
+
+        # Check innovation & update CUSUM accumulator
         innovation = None
         if "innovation_norm" in result.columns:
-            value = row.get("innovation_norm")
-            if isinstance(value, (int, float)) and not math.isnan(float(value)):
-                innovation = float(value)
+            val = row.get("innovation_norm")
+            if isinstance(val, (int, float)) and not (isinstance(val, float) and math.isnan(val)):
+                innovation = float(val)
+                if enable_cusum:
+                    cusum_s = max(0.0, cusum_s + (innovation - CUSUM_KAPPA))
+            else:
+                if enable_cusum:
+                    cusum_s = max(0.0, cusum_s * 0.995)
 
-        states.append(evaluate_state(has_gnss=has_gnss, innovation_norm=innovation))
+        st = evaluate_state(
+            has_gnss=has_gnss,
+            innovation_norm=innovation,
+            cusum_stat=cusum_s if enable_cusum else None,
+            is_timing_valid=is_timing_valid,
+            is_warmup=is_warmup,
+        )
+        states.append(st)
 
     result["state"] = states
     return result
+
