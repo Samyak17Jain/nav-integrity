@@ -123,6 +123,62 @@ full-yaw flight — no real `.ulg` file is present in this environment
 Results table with the new number before this is treated as fully
 closed.
 
+## Update (2026-08-25, continued): the fix alone didn't help — diagnosed, not yet re-fixed
+
+N reran `run_01.ulg` (the original full-yaw flight) with the rotation
+fix in place:
+
+| Comparison | Before fix | After yaw-only rotation fix |
+|---|---|---|
+| Our EKF vs. PX4 estimate — RMSE | 866.84 cm | 889.32 cm (slightly worse) |
+| Our EKF vs. PX4 estimate — max | 2395.65 cm | 3428.24 cm (~43% worse) |
+| PX4 estimate vs. ground truth | 50.13 cm | 50.13 cm (unchanged, as expected) |
+
+The fix did not reduce the disagreement. Code review confirmed the
+rotation formula and yaw derivation match this doc's reference formula
+and `docs/coordinate_frames.md`'s sign convention exactly (verified
+byte-for-byte, plus unit tests against known yaw angles) — so this
+isn't a sign-flip or transposed-matrix bug. The asymmetry between the
+RMSE move (~2.6%) and the max move (~43%) also argues against a
+uniform formula bug, which would move both by roughly the same
+proportion.
+
+**Revised working theory**: the rotation is yaw-only. `sensor_combined`'s
+accelerometer is raw, gravity-included specific force
+(`docs/px4_raw_vs_fused.md`) — gravity is only ~0 on the body
+forward/right axes when the vehicle is level. Any real translational
+maneuvering (banking turns, not a hover) puts nonzero roll/pitch,
+which projects part of gravity onto forward/right. A yaw-only rotation
+doesn't correct for that projection; it just redistributes the
+already-gravity-contaminated forward/right values across north/east
+differently depending on heading. That's consistent with a
+geometry-dependent, sometimes-worse effect rather than a uniform one.
+
+**Diagnostic built (not yet a fix) — `scripts/correlate_disagreement_with_attitude.py`**
+(Person D): extracts roll/pitch/yaw per sample
+(`src/px4_adapter.py`'s new `load_attitude_rpy_df()`), correlates
+per-sample EKF-vs-PX4 disagreement against `|roll|`/`|pitch|`/`|yaw|`,
+and separately cross-checks our quaternion-derived yaw against
+`vehicle_local_position`'s own `heading` field where present (rules
+out a yaw-sign/convention bug independently of code review). Unit
+tested with fake ULog fixtures; **not yet run against a real log** —
+same environment limitation as above. Whoever has `run_01.ulg` should
+run:
+
+```bash
+python scripts/correlate_disagreement_with_attitude.py run_01.ulg --plot reports/disagreement_vs_attitude.png
+```
+
+and report the correlation numbers and roll/pitch range here.
+
+**Explicit scope decision (2026-08-25):** the actual fix for this —
+full 3D-attitude rotation (not yaw-only) and/or gravity compensation —
+is deliberately NOT implemented yet. It overlaps Person N's Week4 item
+("upgrade to proper 3D state representation") and touches `ekf.py`'s
+2D-only frame assumption, so it needs N looped in before being built,
+not just diagnosed by D alone. The rotation in `px4_conversion.py`
+stays yaw-only for now.
+
 ## Related findings surfaced during this work
 
 - `load_local_position_df()`'s `require_valid=True` default previously

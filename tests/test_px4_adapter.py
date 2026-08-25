@@ -13,6 +13,7 @@ from src.px4_adapter import (
     ESTIMATOR_STATUS_FLAGS_TOPIC,
     GNSS_TOPIC,
     IMU_TOPIC,
+    load_attitude_rpy_df,
     load_attitude_yaw_df,
     load_estimator_status_flags_df,
     load_gnss_samples,
@@ -77,6 +78,34 @@ def _make_attitude_dataset(instance=0):
         "q[1]": [0.0, 0.0, 0.0],
         "q[2]": [0.0, 0.0, 0.0],
         "q[3]": [math.sin(y / 2) for y in yaws],
+    }
+    return _FakeDataset(ATTITUDE_TOPIC, instance, data)
+
+
+def _quat_from_rpy(roll, pitch, yaw):
+    """ZYX-Euler (yaw, then pitch, then roll) -> quaternion (w,x,y,z),
+    the inverse of load_attitude_rpy_df's decomposition. Used to build
+    fixtures with a known, non-zero roll/pitch/yaw combination."""
+    cr, sr = math.cos(roll / 2), math.sin(roll / 2)
+    cp, sp = math.cos(pitch / 2), math.sin(pitch / 2)
+    cy, sy = math.cos(yaw / 2), math.sin(yaw / 2)
+    return (
+        cy * cp * cr + sy * sp * sr,
+        cy * cp * sr - sy * sp * cr,
+        sy * cp * sr + cy * sp * cr,
+        sy * cp * cr - cy * sp * sr,
+    )
+
+
+def _make_rpy_dataset(rpy_list, instance=0):
+    """rpy_list: list of (roll_rad, pitch_rad, yaw_rad) tuples, one row each."""
+    quats = [_quat_from_rpy(*rpy) for rpy in rpy_list]
+    data = {
+        "timestamp": [6796000 + i * 4000 for i in range(len(rpy_list))],
+        "q[0]": [q[0] for q in quats],
+        "q[1]": [q[1] for q in quats],
+        "q[2]": [q[2] for q in quats],
+        "q[3]": [q[3] for q in quats],
     }
     return _FakeDataset(ATTITUDE_TOPIC, instance, data)
 
@@ -192,6 +221,44 @@ def test_load_attitude_yaw_df_derives_yaw_from_quaternion():
     assert df["yaw_rad"].iloc[0] == pytest.approx(0.0, abs=1e-9)
     assert df["yaw_rad"].iloc[1] == pytest.approx(math.pi / 2, abs=1e-9)
     assert abs(df["yaw_rad"].iloc[2]) == pytest.approx(math.pi, abs=1e-9)  # +-pi, atan2 wraps
+
+
+def test_load_attitude_rpy_df_recovers_known_angles():
+    known = [
+        (0.0, 0.0, 0.0),
+        (math.radians(20), math.radians(-10), math.radians(45)),
+        (math.radians(-30), math.radians(15), math.radians(180)),
+    ]
+    ulog = _FakeULog([_make_rpy_dataset(known)])
+
+    df = load_attitude_rpy_df(ulog)
+
+    assert list(df.columns) == ["timestamp_ns", "roll_rad", "pitch_rad", "yaw_rad"]
+    assert len(df) == 3
+    for i, (roll, pitch, yaw) in enumerate(known):
+        assert df["roll_rad"].iloc[i] == pytest.approx(roll, abs=1e-9)
+        assert df["pitch_rad"].iloc[i] == pytest.approx(pitch, abs=1e-9)
+        assert df["yaw_rad"].iloc[i] == pytest.approx(yaw, abs=1e-9)
+
+
+def test_load_attitude_rpy_df_missing_topic_returns_empty_df():
+    ulog = _FakeULog([_make_sensor_combined_dataset()])
+
+    df = load_attitude_rpy_df(ulog)
+
+    assert df.empty
+    assert list(df.columns) == ["timestamp_ns", "roll_rad", "pitch_rad", "yaw_rad"]
+
+
+def test_load_attitude_yaw_df_is_yaw_only_view_of_rpy():
+    known = [(math.radians(20), math.radians(-10), math.radians(45))]
+    ulog = _FakeULog([_make_rpy_dataset(known)])
+
+    yaw_df = load_attitude_yaw_df(ulog)
+    rpy_df = load_attitude_rpy_df(ulog)
+
+    assert list(yaw_df.columns) == ["timestamp_ns", "yaw_rad"]
+    assert yaw_df["yaw_rad"].iloc[0] == pytest.approx(rpy_df["yaw_rad"].iloc[0])
 
 
 def test_load_attitude_yaw_df_missing_topic_returns_empty_df():

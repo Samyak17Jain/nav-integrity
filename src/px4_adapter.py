@@ -129,6 +129,62 @@ def load_gnss_samples(ulog, topic: str = GNSS_TOPIC, instance: int = 0) -> list[
     return samples
 
 
+def load_attitude_rpy_df(ulog, topic: str = ATTITUDE_TOPIC, instance: int = 0) -> pd.DataFrame:
+    """Extract roll/pitch/yaw (rad) from a PX4 ULog's vehicle_attitude
+    quaternions.
+
+    Returns a DataFrame with `timestamp_ns` (int64), `roll_rad`,
+    `pitch_rad`, `yaw_rad` (float) columns, one row per published
+    attitude sample. This is a reference/auxiliary stream, not part of
+    ImuSample/GnssSample's frozen schema.
+
+    Added 2026-08-25 while diagnosing why px4_conversion.py's yaw-only
+    body->NED accel rotation didn't reduce (and slightly worsened) the
+    EKF-vs-PX4 disagreement on a real full-yaw flight: sensor_combined's
+    accel is raw, gravity-included specific force
+    (docs/px4_raw_vs_fused.md), and yaw-only rotation ignores how
+    roll/pitch project gravity onto the body forward/right axes whenever
+    the vehicle isn't level - which any real translational maneuvering
+    (banking turns) involves. roll_rad/pitch_rad let that be checked
+    directly (see scripts/correlate_disagreement_with_attitude.py)
+    without changing the rotation itself, which stays yaw-only for now.
+
+    All three angles use the standard ZYX-Euler decomposition from a
+    body->navigation quaternion (w,x,y,z order, PX4's q[0..3]), matching
+    docs/coordinate_frames.md's yaw convention. pitch_rad's arcsin
+    argument is clamped to [-1, 1] to absorb float error right at the
+    ±90° gimbal-lock boundary.
+    """
+    dataset = _find_dataset(ulog, topic, instance)
+    if dataset is None:
+        return pd.DataFrame({
+            "timestamp_ns": pd.Series(dtype="int64"),
+            "roll_rad": pd.Series(dtype="float64"),
+            "pitch_rad": pd.Series(dtype="float64"),
+            "yaw_rad": pd.Series(dtype="float64"),
+        })
+
+    data = dataset.data
+    n = len(data["timestamp"])
+    timestamp_ns = np.asarray(data["timestamp"][:n], dtype=np.int64) * _US_TO_NS
+
+    q0 = np.asarray(data["q[0]"][:n], dtype=float)
+    q1 = np.asarray(data["q[1]"][:n], dtype=float)
+    q2 = np.asarray(data["q[2]"][:n], dtype=float)
+    q3 = np.asarray(data["q[3]"][:n], dtype=float)
+
+    roll_rad = np.arctan2(2.0 * (q0 * q1 + q2 * q3), 1.0 - 2.0 * (q1**2 + q2**2))
+    pitch_rad = np.arcsin(np.clip(2.0 * (q0 * q2 - q3 * q1), -1.0, 1.0))
+    yaw_rad = np.arctan2(2.0 * (q0 * q3 + q1 * q2), 1.0 - 2.0 * (q2**2 + q3**2))
+
+    return pd.DataFrame({
+        "timestamp_ns": timestamp_ns,
+        "roll_rad": roll_rad,
+        "pitch_rad": pitch_rad,
+        "yaw_rad": yaw_rad,
+    })
+
+
 def load_attitude_yaw_df(ulog, topic: str = ATTITUDE_TOPIC, instance: int = 0) -> pd.DataFrame:
     """Extract yaw (rad) from a PX4 ULog's vehicle_attitude quaternions.
 
@@ -140,30 +196,14 @@ def load_attitude_yaw_df(ulog, topic: str = ATTITUDE_TOPIC, instance: int = 0) -
     assumption docstring), not carried downstream as a sensor measurement
     in its own right.
 
-    Yaw is derived from the quaternion via the standard ZYX-Euler
-    atan2 formula, matching docs/coordinate_frames.md's body->navigation
-    rotation convention (yaw=0 points North, positive yaw turns toward
-    East) and scripts/compare_against_px4.py's independent yaw-range
-    check.
+    Thin wrapper around load_attitude_rpy_df, kept as its own function
+    since it's the stable public contract px4_conversion.py and
+    scripts/compare_against_px4.py already depend on - roll_rad/
+    pitch_rad were added later (2026-08-25) for diagnostics only, not to
+    change what the rotation pipeline consumes.
     """
-    dataset = _find_dataset(ulog, topic, instance)
-    if dataset is None:
-        return pd.DataFrame({"timestamp_ns": pd.Series(dtype="int64"), "yaw_rad": pd.Series(dtype="float64")})
-
-    data = dataset.data
-    n = len(data["timestamp"])
-    timestamp_ns = np.asarray(data["timestamp"][:n], dtype=np.int64) * _US_TO_NS
-
-    q0 = np.asarray(data["q[0]"][:n], dtype=float)
-    q1 = np.asarray(data["q[1]"][:n], dtype=float)
-    q2 = np.asarray(data["q[2]"][:n], dtype=float)
-    q3 = np.asarray(data["q[3]"][:n], dtype=float)
-    yaw_rad = np.arctan2(
-        2.0 * (q0 * q3 + q1 * q2),
-        1.0 - 2.0 * (q2**2 + q3**2),
-    )
-
-    return pd.DataFrame({"timestamp_ns": timestamp_ns, "yaw_rad": yaw_rad})
+    rpy = load_attitude_rpy_df(ulog, topic=topic, instance=instance)
+    return rpy[["timestamp_ns", "yaw_rad"]]
 
 
 def _find_dataset(ulog, topic: str, instance: int):

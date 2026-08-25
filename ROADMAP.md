@@ -21,14 +21,20 @@ list, it goes in `later-ideas.md`, not into code.
 - [ ] Detection delay measured
 - [ ] False-alarm rate measured
 - [ ] Confidence correlates with actual error? — update (2026-08-25):
-      the ~17x EKF-vs-PX4 disagreement's root cause (unrotated
-      body-frame accel) is now CONFIRMED (N's controlled-log test:
-      866.84cm -> 3.56cm, ~244x, when yaw stops changing) and the fix
-      is implemented (D, `src/px4_conversion.py`, see
-      `docs/px4_comparison.md`'s Update section). Still open: rerunning
-      the original `run_01.ulg` comparison with the fix to get the new
-      RMSE number — needs the real log file, not available in this
-      environment. Do that rerun before answering this gate question.
+      the ~17x EKF-vs-PX4 disagreement's leading hypothesis (unrotated
+      body-frame accel) was CONFIRMED by N's controlled-log test
+      (866.84cm -> 3.56cm, ~244x, when yaw stops changing), but the
+      yaw-only rotation fix (D, `src/px4_conversion.py`) did NOT
+      resolve it when N reran the original `run_01.ulg`: 866.84cm ->
+      889.32cm RMSE (slightly worse), max error up ~43%. Code review +
+      unit tests confirm the rotation formula itself is correct
+      (matches `docs/coordinate_frames.md` exactly) — current theory is
+      the rotation is incomplete (yaw-only, not full 3D attitude) and
+      doesn't address gravity contamination during roll/pitch. See
+      `docs/px4_comparison.md`'s second Update section for full detail.
+      D built a diagnostic (`scripts/correlate_disagreement_with_attitude.py`)
+      to test this theory but hasn't run it against a real log yet.
+      **Not resolved — still blocks this gate question.**
 - [ ] What does our system show that PX4 status doesn't?
 - [ ] Does any customer care?
 - [ ] Will anyone provide real logs or platform access?
@@ -105,19 +111,30 @@ it, don't just extend it. Nobody else touches this file's math.
 - [x] Confirm which inputs are raw vs already-fused by PX4 — `docs/px4_raw_vs_fused.md` (`b9b6372`), N's independent inspection of the same real log confirms D's `px4_measured_topics.md` findings (sensor_combined @ ~244Hz, non-gravity-compensated accel)
 
 ### Week 4
-- [x] **Investigate the 17x EKF-vs-PX4 disagreement found in Week3
+- [ ] **Investigate the 17x EKF-vs-PX4 disagreement found in Week3
       (`docs/px4_comparison.md`) before doing anything else this week.**
       N ran the near-zero-yaw rerun follow-up: controlled log
       `07_13_30.ulg` (yaw ~constant at 95.8°) showed disagreement drop
-      from 866.84cm to 3.56cm (~244x) — **hypothesis confirmed**. D
-      implemented the fix in `src/px4_adapter.py`/`src/px4_conversion.py`
-      (yaw-based body->NED accel rotation, wired through
-      `run_experiment_from_ulog` and the real-log scripts, unit-tested).
-      See `docs/px4_comparison.md`'s Update section for full detail.
-      **Still open**: rerunning `run_01.ulg` itself through the fixed
-      code to report the new full-flight RMSE — needs the real log file
-      (not present in D's environment). This blocks "freeze estimator
-      parameters" below until done.
+      from 866.84cm to 3.56cm (~244x) — leading hypothesis (unrotated
+      body-frame accel) confirmed. D implemented a yaw-based body->NED
+      rotation fix in `src/px4_adapter.py`/`src/px4_conversion.py`,
+      wired through `run_experiment_from_ulog` and the real-log
+      scripts, unit-tested. **But N reran the original `run_01.ulg`
+      with the fix and it did NOT help: 866.84cm -> 889.32cm RMSE
+      (worse), max error up ~43%.** Code review confirms the rotation
+      formula/yaw derivation are correct per `docs/coordinate_frames.md`
+      — current theory is the rotation is incomplete (yaw-only, ignores
+      roll/pitch-driven gravity contamination in the raw, non-gravity-
+      compensated `sensor_combined` accel). D built
+      `scripts/correlate_disagreement_with_attitude.py` to test that
+      theory (disagreement-vs-roll/pitch correlation + a yaw
+      cross-check against `vehicle_local_position.heading`) but it
+      hasn't been run against a real log yet. **Explicitly NOT doing
+      yet**: full 3D-attitude rotation or gravity compensation — that
+      overlaps N's "upgrade to 3D state representation" item below and
+      needs N looped in before being built, not done unilaterally by D.
+      See `docs/px4_comparison.md`'s Update sections for full detail.
+      **Still open, still blocks "freeze estimator parameters" below.**
 - [ ] Upgrade to proper 3D state representation (attitude) if not already done
 - [ ] Add barometer only after GNSS/IMU is stable
 - [ ] Add magnetometer only after documenting its failure mode
