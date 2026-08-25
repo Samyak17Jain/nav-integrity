@@ -58,6 +58,12 @@ experiments/<experiment_id>/
 └── trajectory_plot.png
 ```
 
+## Handoff
+
+New to this repo? See `docs/handoff.md` for a start-here map: how the
+pieces fit together, current status, and known limitations, without
+having to re-derive it from the full `ROADMAP.md`/`docs/` history.
+
 ## Roadmap
 
 See `ROADMAP.md` for the full 4-week, 4-person sprint plan and each
