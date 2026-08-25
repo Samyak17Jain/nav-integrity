@@ -1,4 +1,4 @@
-.PHONY: install test lint benchmark simulate simulate-all plot demo clean sitl-batch
+.PHONY: install test lint benchmark simulate simulate-all plot report demo clean sitl-batch
 
 SCENARIO ?= healthy
 RUNS ?= 5
@@ -25,8 +25,14 @@ simulate-all:
 plot:
 	python -m src.metrics --latest
 
+report:
+	python scripts/generate_report.py
+
+# One-command customer demo: run every registered scenario, rebuild the
+# benchmark table, and generate reports/week4_technical_report.md +
+# reports/scenario_comparison.png.
 demo:
-	python experiments/run_scenario.py --scenario $(SCENARIO) && python -m src.metrics --latest
+	python scripts/generate_report.py --run-all
 
 sitl-batch:
 	python scripts/run_sitl_batch.py --runs $(RUNS) --duration $(DURATION) --run-pipeline
