@@ -3,11 +3,17 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import math
+
+import pytest
+
 from src.interfaces import GnssSample, ImuSample
 from src.px4_adapter import (
+    ATTITUDE_TOPIC,
     ESTIMATOR_STATUS_FLAGS_TOPIC,
     GNSS_TOPIC,
     IMU_TOPIC,
+    load_attitude_yaw_df,
     load_estimator_status_flags_df,
     load_gnss_samples,
     load_imu_samples,
@@ -58,6 +64,21 @@ def _make_gps_dataset(instance=0):
         "vdop": [1.1, 1.1],
     }
     return _FakeDataset(GNSS_TOPIC, instance, data)
+
+
+def _make_attitude_dataset(instance=0):
+    # Three yaw angles via their quaternions (w, x, y, z), x=y=0 (no
+    # roll/pitch): 0deg, +90deg, 180deg, matching
+    # docs/coordinate_frames.md's worked examples.
+    yaws = [0.0, math.pi / 2, math.pi]
+    data = {
+        "timestamp": [6796000, 6800000, 6804000],
+        "q[0]": [math.cos(y / 2) for y in yaws],
+        "q[1]": [0.0, 0.0, 0.0],
+        "q[2]": [0.0, 0.0, 0.0],
+        "q[3]": [math.sin(y / 2) for y in yaws],
+    }
+    return _FakeDataset(ATTITUDE_TOPIC, instance, data)
 
 
 def _make_estimator_status_flags_dataset(instance=0):
@@ -158,6 +179,28 @@ def test_load_estimator_status_flags_df_missing_topic_returns_empty_df():
 
     assert df.empty
     assert list(df.columns) == ["t", "px4_state", "px4_alert", "px4_active_flags"]
+
+
+def test_load_attitude_yaw_df_derives_yaw_from_quaternion():
+    ulog = _FakeULog([_make_attitude_dataset()])
+
+    df = load_attitude_yaw_df(ulog)
+
+    assert list(df.columns) == ["timestamp_ns", "yaw_rad"]
+    assert len(df) == 3
+    assert df["timestamp_ns"].tolist() == [6796000 * 1000, 6800000 * 1000, 6804000 * 1000]
+    assert df["yaw_rad"].iloc[0] == pytest.approx(0.0, abs=1e-9)
+    assert df["yaw_rad"].iloc[1] == pytest.approx(math.pi / 2, abs=1e-9)
+    assert abs(df["yaw_rad"].iloc[2]) == pytest.approx(math.pi, abs=1e-9)  # +-pi, atan2 wraps
+
+
+def test_load_attitude_yaw_df_missing_topic_returns_empty_df():
+    ulog = _FakeULog([_make_sensor_combined_dataset()])  # no attitude topic
+
+    df = load_attitude_yaw_df(ulog)
+
+    assert df.empty
+    assert list(df.columns) == ["timestamp_ns", "yaw_rad"]
 
 
 def test_load_imu_samples_respects_instance_selection():

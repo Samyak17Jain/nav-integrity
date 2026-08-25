@@ -32,10 +32,25 @@ would silently NOT trigger a GNSS update in the current run_estimator()
 - no error, just a missed correction. Whether that gap rate is
 acceptable, needs a nearest-timestamp fallback, or needs proper
 interpolation is Person N's call, not resolved here.
+
+FIXED HERE (2026-08-25): convert_imu_samples() previously passed
+body-frame accel straight through as if it were already world-frame,
+matching ekf.py's Week1 simplification ("IMU accel is treated as
+already expressed in the world/NED frame" - valid for the synthetic
+simulator, which never yaws, but not for real flights). N confirmed
+this as the root cause of Week3's ~17x EKF-vs-PX4 disagreement
+(docs/px4_comparison.md): a controlled near-zero-yaw log dropped the
+disagreement from 866.84cm to 3.56cm (~244x). convert_imu_samples()
+now accepts an optional attitude_df (src.px4_adapter.load_attitude_yaw_df)
+and rotates body-frame accel into NED using the nearest-in-time yaw,
+per docs/coordinate_frames.md's body->navigation rotation convention.
 """
 
 from __future__ import annotations
 
+import math
+
+import numpy as np
 import pandas as pd
 
 from src.data_io import GnssMeasurement, ImuMeasurement
@@ -43,9 +58,42 @@ from src.geodetic import lla_to_local_ne
 from src.interfaces import GnssSample, ImuSample
 
 _NS_TO_S = 1e-9
+_DEFAULT_YAW_MATCH_TOLERANCE_NS = 20_000_000  # 20ms; attitude publishes ~250Hz (~4ms nominal spacing)
 
 
-def convert_imu_samples(samples: list[ImuSample], t0_ns: int) -> list[ImuMeasurement]:
+def _match_yaw_rad(
+    timestamps_ns: list[int],
+    attitude_df: pd.DataFrame,
+    tolerance_ns: int = _DEFAULT_YAW_MATCH_TOLERANCE_NS,
+) -> np.ndarray:
+    """Nearest-in-time match of each IMU timestamp to attitude_df's yaw_rad.
+
+    attitude_df must have `timestamp_ns` (int) and `yaw_rad` (float)
+    columns (src.px4_adapter.load_attitude_yaw_df). Order-independent -
+    handles unsorted input. Timestamps with nothing in attitude_df within
+    tolerance_ns come back as NaN, same convention pandas.merge_asof uses.
+    """
+    order = np.argsort(timestamps_ns)
+    sorted_ts = np.asarray(timestamps_ns, dtype=np.int64)[order]
+
+    merged = pd.merge_asof(
+        pd.DataFrame({"timestamp_ns": sorted_ts}),
+        attitude_df[["timestamp_ns", "yaw_rad"]].sort_values("timestamp_ns"),
+        on="timestamp_ns",
+        direction="nearest",
+        tolerance=tolerance_ns,
+    )
+
+    yaw_rad = np.empty(len(timestamps_ns), dtype=float)
+    yaw_rad[order] = merged["yaw_rad"].to_numpy()
+    return yaw_rad
+
+
+def convert_imu_samples(
+    samples: list[ImuSample],
+    t0_ns: int,
+    attitude_df: pd.DataFrame | None = None,
+) -> list[ImuMeasurement]:
     """Convert ImuSamples to ImuMeasurements, with `t` relative to t0_ns.
 
     Drops samples marked invalid (valid=False) rather than passing them
@@ -53,20 +101,52 @@ def convert_imu_samples(samples: list[ImuSample], t0_ns: int) -> list[ImuMeasure
     docs/sensor_dropout_behavior.md §9's "invalid sample shall not update
     the estimator state" principle, applied here at the earliest point
     it can be applied.
+
+    attitude_df (src.px4_adapter.load_attitude_yaw_df's output), if
+    given, rotates each sample's body-frame accel [forward, right] into
+    the NED world frame [north, east] using the nearest-in-time yaw -
+    required for real PX4 flights with any yaw, since ekf.py assumes
+    accel is already world-frame. Samples with no attitude match within
+    tolerance are dropped (same "don't feed the estimator a guess"
+    reasoning as the valid=False filter above) rather than passed through
+    unrotated.
+
+    attitude_df=None keeps the old body==world passthrough - only valid
+    when yaw is known to stay ~0 (e.g. the synthetic simulator, which
+    never yaws). Passing an attitude_df that turns out to be empty (the
+    source log had no vehicle_attitude data at all) raises, since that's
+    a real data problem, not a chosen fallback.
     """
-    measurements = []
-    for s in samples:
-        if not s.valid:
-            continue
-        t = (s.timestamp_ns - t0_ns) * _NS_TO_S
-        measurements.append(
-            ImuMeasurement(
-                t=t,
-                ax=s.accel_body_mps2[0],
-                ay=s.accel_body_mps2[1],
-                gz=s.gyro_z_radps,
+    valid_samples = [s for s in samples if s.valid]
+    if not valid_samples:
+        return []
+
+    yaw_rad = None
+    if attitude_df is not None:
+        if attitude_df.empty:
+            raise ValueError(
+                "attitude_df was given but has no rows - can't rotate "
+                "body-frame accel into NED without yaw. Pass "
+                "attitude_df=None only when body==world is actually a "
+                "safe assumption (e.g. synthetic data that never yaws)."
             )
-        )
+        yaw_rad = _match_yaw_rad([s.timestamp_ns for s in valid_samples], attitude_df)
+
+    measurements = []
+    for i, s in enumerate(valid_samples):
+        if yaw_rad is not None and math.isnan(yaw_rad[i]):
+            continue  # no attitude sample within tolerance - drop rather than guess
+
+        t = (s.timestamp_ns - t0_ns) * _NS_TO_S
+        forward, right = s.accel_body_mps2
+        if yaw_rad is not None:
+            psi = yaw_rad[i]
+            ax = math.cos(psi) * forward - math.sin(psi) * right
+            ay = math.sin(psi) * forward + math.cos(psi) * right
+        else:
+            ax, ay = forward, right
+
+        measurements.append(ImuMeasurement(t=t, ax=ax, ay=ay, gz=s.gyro_z_radps))
     return measurements
 
 

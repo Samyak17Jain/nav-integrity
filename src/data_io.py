@@ -41,7 +41,9 @@ class TrajectoryPoint:
 @dataclass
 class ImuMeasurement:
     t: float
-    ax: float  # accel, body frame, m/s^2
+    # accel, world/NED frame, m/s^2 (see ekf.py's frame assumption docstring -
+    # callers must rotate body-frame accel into NED before constructing this)
+    ax: float
     ay: float
     gz: float = 0.0  # yaw rate, rad/s (optional in 2D-first phase)
 

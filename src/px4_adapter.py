@@ -35,6 +35,7 @@ from src.interfaces import GnssSample, ImuSample
 IMU_TOPIC = "sensor_combined"
 GNSS_TOPIC = "vehicle_gps_position"
 ESTIMATOR_STATUS_FLAGS_TOPIC = "estimator_status_flags"
+ATTITUDE_TOPIC = "vehicle_attitude"
 
 _US_TO_NS = 1000
 _CRITICAL_ESTIMATOR_STATUS_FIELDS = {
@@ -126,6 +127,43 @@ def load_gnss_samples(ulog, topic: str = GNSS_TOPIC, instance: int = 0) -> list[
             )
         )
     return samples
+
+
+def load_attitude_yaw_df(ulog, topic: str = ATTITUDE_TOPIC, instance: int = 0) -> pd.DataFrame:
+    """Extract yaw (rad) from a PX4 ULog's vehicle_attitude quaternions.
+
+    Returns a DataFrame with `timestamp_ns` (int64) and `yaw_rad` (float)
+    columns, one row per published attitude sample. This is a reference/
+    auxiliary stream, not part of ImuSample/GnssSample's frozen schema -
+    it's consumed only by src/px4_conversion.py to rotate body-frame IMU
+    accel into the world/NED frame the EKF assumes (see ekf.py's frame
+    assumption docstring), not carried downstream as a sensor measurement
+    in its own right.
+
+    Yaw is derived from the quaternion via the standard ZYX-Euler
+    atan2 formula, matching docs/coordinate_frames.md's body->navigation
+    rotation convention (yaw=0 points North, positive yaw turns toward
+    East) and scripts/compare_against_px4.py's independent yaw-range
+    check.
+    """
+    dataset = _find_dataset(ulog, topic, instance)
+    if dataset is None:
+        return pd.DataFrame({"timestamp_ns": pd.Series(dtype="int64"), "yaw_rad": pd.Series(dtype="float64")})
+
+    data = dataset.data
+    n = len(data["timestamp"])
+    timestamp_ns = np.asarray(data["timestamp"][:n], dtype=np.int64) * _US_TO_NS
+
+    q0 = np.asarray(data["q[0]"][:n], dtype=float)
+    q1 = np.asarray(data["q[1]"][:n], dtype=float)
+    q2 = np.asarray(data["q[2]"][:n], dtype=float)
+    q3 = np.asarray(data["q[3]"][:n], dtype=float)
+    yaw_rad = np.arctan2(
+        2.0 * (q0 * q3 + q1 * q2),
+        1.0 - 2.0 * (q2**2 + q3**2),
+    )
+
+    return pd.DataFrame({"timestamp_ns": timestamp_ns, "yaw_rad": yaw_rad})
 
 
 def _find_dataset(ulog, topic: str, instance: int):

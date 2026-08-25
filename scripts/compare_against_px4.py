@@ -33,7 +33,7 @@ import numpy as np
 import pandas as pd
 from pyulog import ULog
 
-from src.px4_adapter import load_gnss_samples, load_imu_samples, load_local_position_df
+from src.px4_adapter import load_attitude_yaw_df, load_gnss_samples, load_imu_samples, load_local_position_df
 from src.px4_conversion import common_t0_ns
 from src.runner import run_experiment_from_ulog
 
@@ -82,12 +82,12 @@ def main():
     print(f"max: {err.max()*100:.2f} cm\n")
 
     # --- 3. yaw range -- large yaw range + large EKF-vs-PX4 disagreement
-    # is the evidence for the known body->world rotation gap in
-    # px4_conversion.py (see docs/px4_comparison.md) ---
-    att = ulog.get_dataset("vehicle_attitude")
-    q = att.data
-    w, x, y, z = q["q[0]"], q["q[1]"], q["q[2]"], q["q[3]"]
-    yaw = np.degrees(np.arctan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)))
+    # is the evidence for the body->world rotation gap in
+    # px4_conversion.py (see docs/px4_comparison.md). Now fixed there
+    # (2026-08-25) using this same load_attitude_yaw_df function - kept
+    # here too since yaw range is independently useful context for
+    # reading the RMSE numbers above.
+    yaw = np.degrees(load_attitude_yaw_df(ulog)["yaw_rad"].to_numpy())
     print("=== Yaw range across flight ===")
     print(f"min={yaw.min():.1f}°  max={yaw.max():.1f}°  range={yaw.max()-yaw.min():.1f}°")
 

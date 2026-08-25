@@ -86,6 +86,43 @@ onboard estimator. The disagreement is real and substantial; its root
 cause is a strong hypothesis backed by the yaw-range/disagreement
 pattern, not yet isolated by a controlled comparison.
 
+## Update (2026-08-25): hypothesis confirmed, fix implemented
+
+Person N ran suggested follow-up 2: a controlled takeoff/land log
+(`07_13_30.ulg`) where yaw stays essentially constant (~95.8°) after
+initial heading initialization, instead of the full 360° range above.
+
+| Comparison | `run_01.ulg` (full yaw) | `07_13_30.ulg` (~constant yaw) |
+|---|---|---|
+| Our EKF vs. PX4 estimate | 866.84 cm | **3.56 cm** |
+| PX4 estimate vs. ground truth | 50.13 cm | 2.82 cm |
+
+The disagreement collapsed ~244x when yaw stopped changing — exactly
+what the unrotated-body-frame-accel hypothesis predicts, and strong
+enough to treat the hypothesis as confirmed rather than merely
+supported.
+
+**Fix implemented** in `src/px4_adapter.py`/`src/px4_conversion.py`
+(Person D): `load_attitude_yaw_df()` derives yaw from the
+`vehicle_attitude` topic's quaternion; `convert_imu_samples()` now
+accepts that as an `attitude_df` argument and rotates body-frame accel
+into NED using the nearest-in-time yaw before constructing
+`ImuMeasurement`, per this doc's rotation formula. `src/runner.py`'s
+`run_experiment_from_ulog()` and the real-log scripts
+(`scripts/run_real_pipeline.py`, `scripts/check_real_conversion.py`,
+`scripts/compare_against_px4.py`) all wire this through automatically
+now — no separate opt-in needed for real PX4 logs. Unit-tested against
+known yaw angles (`tests/test_px4_conversion.py`,
+`tests/test_px4_adapter.py`); full suite green (105 passed/1 skipped).
+
+**Not yet done**: rerunning `scripts/compare_against_px4.py run_01.ulg`
+with this fix to report the new EKF-vs-PX4 RMSE on the original
+full-yaw flight — no real `.ulg` file is present in this environment
+(real logs aren't committed, per `docs/reports_policy.md`). Whoever has
+`run_01.ulg` locally should run that command and update this doc's
+Results table with the new number before this is treated as fully
+closed.
+
 ## Related findings surfaced during this work
 
 - `load_local_position_df()`'s `require_valid=True` default previously

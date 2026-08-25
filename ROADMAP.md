@@ -20,11 +20,15 @@ list, it goes in `later-ideas.md`, not into code.
 - [ ] Which faults do we miss?
 - [ ] Detection delay measured
 - [ ] False-alarm rate measured
-- [ ] Confidence correlates with actual error? — note going in: our EKF
-      disagrees with PX4's own estimate by ~17x on a real yawing flight
-      (`docs/px4_comparison.md`); root cause hypothesized but not
-      confirmed. Resolve or at least understand this before answering
-      this question.
+- [ ] Confidence correlates with actual error? — update (2026-08-25):
+      the ~17x EKF-vs-PX4 disagreement's root cause (unrotated
+      body-frame accel) is now CONFIRMED (N's controlled-log test:
+      866.84cm -> 3.56cm, ~244x, when yaw stops changing) and the fix
+      is implemented (D, `src/px4_conversion.py`, see
+      `docs/px4_comparison.md`'s Update section). Still open: rerunning
+      the original `run_01.ulg` comparison with the fix to get the new
+      RMSE number — needs the real log file, not available in this
+      environment. Do that rerun before answering this gate question.
 - [ ] What does our system show that PX4 status doesn't?
 - [ ] Does any customer care?
 - [ ] Will anyone provide real logs or platform access?
@@ -101,14 +105,19 @@ it, don't just extend it. Nobody else touches this file's math.
 - [x] Confirm which inputs are raw vs already-fused by PX4 — `docs/px4_raw_vs_fused.md` (`b9b6372`), N's independent inspection of the same real log confirms D's `px4_measured_topics.md` findings (sensor_combined @ ~244Hz, non-gravity-compensated accel)
 
 ### Week 4
-- [ ] **Investigate the 17x EKF-vs-PX4 disagreement found in Week3
+- [x] **Investigate the 17x EKF-vs-PX4 disagreement found in Week3
       (`docs/px4_comparison.md`) before doing anything else this week.**
-      Confirm or rule out the unrotated-body-frame-accel hypothesis
-      (`px4_conversion.py`'s `convert_imu_samples()`) using N's proposed
-      follow-ups: correlate disagreement against yaw over time on the
-      existing `run_01.ulg` data, and/or rerun against a near-zero-yaw
-      log. This blocks "freeze estimator parameters" below — freezing
-      before this is understood risks freezing a real bug.
+      N ran the near-zero-yaw rerun follow-up: controlled log
+      `07_13_30.ulg` (yaw ~constant at 95.8°) showed disagreement drop
+      from 866.84cm to 3.56cm (~244x) — **hypothesis confirmed**. D
+      implemented the fix in `src/px4_adapter.py`/`src/px4_conversion.py`
+      (yaw-based body->NED accel rotation, wired through
+      `run_experiment_from_ulog` and the real-log scripts, unit-tested).
+      See `docs/px4_comparison.md`'s Update section for full detail.
+      **Still open**: rerunning `run_01.ulg` itself through the fixed
+      code to report the new full-flight RMSE — needs the real log file
+      (not present in D's environment). This blocks "freeze estimator
+      parameters" below until done.
 - [ ] Upgrade to proper 3D state representation (attitude) if not already done
 - [ ] Add barometer only after GNSS/IMU is stable
 - [ ] Add magnetometer only after documenting its failure mode

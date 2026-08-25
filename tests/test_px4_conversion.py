@@ -1,5 +1,9 @@
+import math
 import os
 import sys
+
+import pandas as pd
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -12,6 +16,11 @@ from src.px4_conversion import (
     gnss_measurements_to_df,
     imu_measurements_to_df,
 )
+
+
+def _attitude_df(rows: list[tuple[int, float]]) -> pd.DataFrame:
+    """rows: list of (timestamp_ns, yaw_rad)."""
+    return pd.DataFrame(rows, columns=["timestamp_ns", "yaw_rad"])
 
 
 def _imu(ts_ns, ax=0.1, ay=0.2, gz=0.01, valid=True):
@@ -49,6 +58,78 @@ def test_convert_imu_samples_drops_invalid():
     result = convert_imu_samples(samples, t0_ns=t0)
 
     assert len(result) == 2
+
+
+def test_convert_imu_samples_attitude_df_none_keeps_body_passthrough():
+    """Default (no attitude given) preserves the pre-fix behavior - body
+    frame passed straight through as if it were world frame."""
+    t0 = 0
+    samples = [_imu(t0, ax=0.01, ay=-0.01)]
+
+    result = convert_imu_samples(samples, t0_ns=t0, attitude_df=None)
+
+    assert result[0].ax == 0.01
+    assert result[0].ay == -0.01
+
+
+def test_convert_imu_samples_rotates_using_matched_yaw_at_90_degrees():
+    """docs/coordinate_frames.md's worked example: at yaw=+90deg, body
+    forward maps to navigation East and body right maps to navigation
+    South (i.e. north = -right, east = forward)."""
+    t0 = 0
+    samples = [_imu(t0, ax=0.01, ay=-0.01)]  # forward=0.01, right=-0.01
+    attitude = _attitude_df([(t0, math.pi / 2)])
+
+    result = convert_imu_samples(samples, t0_ns=t0, attitude_df=attitude)
+
+    assert result[0].ax == pytest.approx(0.01, abs=1e-9)  # north = -right
+    assert result[0].ay == pytest.approx(0.01, abs=1e-9)  # east = forward
+
+
+def test_convert_imu_samples_rotates_using_matched_yaw_at_zero_degrees():
+    """At yaw=0, rotation is identity: north=forward, east=right."""
+    t0 = 0
+    samples = [_imu(t0, ax=0.5, ay=-0.3)]
+    attitude = _attitude_df([(t0, 0.0)])
+
+    result = convert_imu_samples(samples, t0_ns=t0, attitude_df=attitude)
+
+    assert result[0].ax == pytest.approx(0.5, abs=1e-9)
+    assert result[0].ay == pytest.approx(-0.3, abs=1e-9)
+
+
+def test_convert_imu_samples_uses_nearest_attitude_within_tolerance():
+    t0 = 1_000_000_000
+    samples = [_imu(t0)]  # forward=ax default 0.1, right=ay default 0.2
+    # nearest attitude sample is 5ms away, well within the 20ms default
+    # tolerance - should still match and rotate.
+    attitude = _attitude_df([(t0 - 5_000_000, math.pi / 2), (t0 + 50_000_000, 0.0)])
+
+    result = convert_imu_samples(samples, t0_ns=t0, attitude_df=attitude)
+
+    assert result[0].ax == pytest.approx(-0.2, abs=1e-9)  # north = -right
+    assert result[0].ay == pytest.approx(0.1, abs=1e-9)   # east = forward
+
+
+def test_convert_imu_samples_drops_samples_with_no_attitude_within_tolerance():
+    t0 = 0
+    samples = [_imu(t0), _imu(t0 + 1_000_000)]
+    # only one attitude sample, 100ms away from both - outside the 20ms
+    # default tolerance for both, so both IMU samples should be dropped.
+    attitude = _attitude_df([(500_000_000, 0.0)])
+
+    result = convert_imu_samples(samples, t0_ns=t0, attitude_df=attitude)
+
+    assert result == []
+
+
+def test_convert_imu_samples_raises_on_empty_attitude_df():
+    t0 = 0
+    samples = [_imu(t0)]
+    empty_attitude = _attitude_df([])
+
+    with pytest.raises(ValueError):
+        convert_imu_samples(samples, t0_ns=t0, attitude_df=empty_attitude)
 
 
 def test_convert_gnss_samples_uses_first_sample_as_origin_by_default():
