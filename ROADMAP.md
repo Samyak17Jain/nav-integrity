@@ -23,17 +23,23 @@ list, it goes in `later-ideas.md`, not into code.
 - [ ] Confidence correlates with actual error? — update (2026-08-25):
       the ~17x EKF-vs-PX4 disagreement's leading hypothesis (unrotated
       body-frame accel) was CONFIRMED by N's controlled-log test
-      (866.84cm -> 3.56cm, ~244x, when yaw stops changing), but the
-      yaw-only rotation fix (D, `src/px4_conversion.py`) did NOT
-      resolve it when N reran the original `run_01.ulg`: 866.84cm ->
-      889.32cm RMSE (slightly worse), max error up ~43%. Code review +
-      unit tests confirm the rotation formula itself is correct
-      (matches `docs/coordinate_frames.md` exactly) — current theory is
-      the rotation is incomplete (yaw-only, not full 3D attitude) and
-      doesn't address gravity contamination during roll/pitch. See
-      `docs/px4_comparison.md`'s second Update section for full detail.
-      D built a diagnostic (`scripts/correlate_disagreement_with_attitude.py`)
-      to test this theory but hasn't run it against a real log yet.
+      (866.84cm -> 3.56cm, ~244x), but a first yaw-only rotation fix did
+      NOT resolve it on the original `run_01.ulg` (866.84cm -> 889.32cm,
+      slightly worse). D's diagnostic (N ran it) found disagreement
+      correlates far more with roll/pitch (0.57/0.62) than yaw (0.12),
+      and pitch reached ~87° - close to Euler angles' gimbal-lock
+      boundary. Team decided: rotate by the raw quaternion directly (no
+      Euler angles), staged in two parts. **Part 1 done**: `az` (body
+      down-axis accel) now plumbed through `interfaces.py`/
+      `px4_adapter.py` (previously dropped), and
+      `px4_conversion.py::convert_imu_samples()` rotates using the full
+      quaternion instead of yaw-only trig - reduces exactly to the old
+      yaw-only result when level (unit tested). No gravity compensation
+      yet, by design. See `docs/px4_comparison.md`'s "staged fix, part
+      1 of 2" section. **Part 2 still open**: rerun `run_01.ulg` with
+      this quaternion rotation and compare against both the 866.84cm
+      and 889.32cm baselines — needs the real log file. Gravity
+      compensation only proceeds if this shows real improvement.
       **Not resolved — still blocks this gate question.**
 - [ ] What does our system show that PX4 status doesn't?
 - [ ] Does any customer care?
@@ -123,18 +129,31 @@ it, don't just extend it. Nobody else touches this file's math.
       with the fix and it did NOT help: 866.84cm -> 889.32cm RMSE
       (worse), max error up ~43%.** Code review confirms the rotation
       formula/yaw derivation are correct per `docs/coordinate_frames.md`
-      — current theory is the rotation is incomplete (yaw-only, ignores
-      roll/pitch-driven gravity contamination in the raw, non-gravity-
-      compensated `sensor_combined` accel). D built
-      `scripts/correlate_disagreement_with_attitude.py` to test that
-      theory (disagreement-vs-roll/pitch correlation + a yaw
-      cross-check against `vehicle_local_position.heading`) but it
-      hasn't been run against a real log yet. **Explicitly NOT doing
-      yet**: full 3D-attitude rotation or gravity compensation — that
-      overlaps N's "upgrade to 3D state representation" item below and
-      needs N looped in before being built, not done unilaterally by D.
-      See `docs/px4_comparison.md`'s Update sections for full detail.
-      **Still open, still blocks "freeze estimator parameters" below.**
+      — the rotation was incomplete (yaw-only, ignores roll/pitch-driven
+      gravity contamination in the raw, non-gravity-compensated
+      `sensor_combined` accel). D's diagnostic
+      (`scripts/correlate_disagreement_with_attitude.py`), run by N
+      against `run_01.ulg`, confirmed it: disagreement correlates 0.570
+      with |roll| and 0.624 with |pitch|, only 0.121 with |yaw|; pitch
+      reached ~87° (near Euler angles' gimbal-lock boundary at ±90°,
+      also explaining a 139° max outlier in an independent yaw
+      cross-check against `vehicle_local_position.heading` despite 0.26°
+      mean agreement). **Team decision**: rotate by the raw quaternion
+      directly (no Euler angles - avoids the gimbal-lock issue
+      entirely), staged so it can be measured in isolation before
+      touching gravity compensation. **Stage 1+2 implemented by D**:
+      `interfaces.py`'s `ImuSample` gained `accel_down_mps2` (previously
+      dropped by `px4_adapter.py`, needed because the down term is
+      nonzero in the rotation matrix whenever there's roll/pitch);
+      `px4_conversion.py::convert_imu_samples()` now rotates via the
+      full quaternion, still with **no gravity compensation** (deferred
+      per the staged plan). Reduces exactly to the old yaw-only result
+      when level (unit tested). `ekf.py` untouched throughout. See
+      `docs/px4_comparison.md`'s Update sections for full detail.
+      **Stage 3 (rerun `run_01.ulg` against both baselines) and stage 4
+      (gravity compensation, conditional on stage 3's result) still
+      open — needs the real log file. Still blocks "freeze estimator
+      parameters" below.**
 - [ ] Upgrade to proper 3D state representation (attitude) if not already done
 - [ ] Add barometer only after GNSS/IMU is stable
 - [ ] Add magnetometer only after documenting its failure mode

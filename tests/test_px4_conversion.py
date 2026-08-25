@@ -18,14 +18,31 @@ from src.px4_conversion import (
 )
 
 
-def _attitude_df(rows: list[tuple[int, float]]) -> pd.DataFrame:
-    """rows: list of (timestamp_ns, yaw_rad)."""
-    return pd.DataFrame(rows, columns=["timestamp_ns", "yaw_rad"])
+def _quat_from_rpy(roll: float, pitch: float, yaw: float) -> tuple[float, float, float, float]:
+    """ZYX-Euler (yaw, then pitch, then roll) -> quaternion (w,x,y,z),
+    for building attitude fixtures from angles that are easy to reason
+    about by hand."""
+    cr, sr = math.cos(roll / 2), math.sin(roll / 2)
+    cp, sp = math.cos(pitch / 2), math.sin(pitch / 2)
+    cy, sy = math.cos(yaw / 2), math.sin(yaw / 2)
+    return (
+        cy * cp * cr + sy * sp * sr,
+        cy * cp * sr - sy * sp * cr,
+        sy * cp * sr + cy * sp * cr,
+        sy * cp * cr - cy * sp * sr,
+    )
 
 
-def _imu(ts_ns, ax=0.1, ay=0.2, gz=0.01, valid=True):
+def _attitude_df(rows: list[tuple[int, float, float, float]]) -> pd.DataFrame:
+    """rows: list of (timestamp_ns, roll_rad, pitch_rad, yaw_rad)."""
+    data = [(ts, *_quat_from_rpy(roll, pitch, yaw)) for ts, roll, pitch, yaw in rows]
+    return pd.DataFrame(data, columns=["timestamp_ns", "qw", "qx", "qy", "qz"])
+
+
+def _imu(ts_ns, ax=0.1, ay=0.2, az=0.0, gz=0.01, valid=True):
     return ImuSample(
-        timestamp_ns=ts_ns, accel_body_mps2=(ax, ay), gyro_z_radps=gz, valid=valid,
+        timestamp_ns=ts_ns, accel_body_mps2=(ax, ay), accel_down_mps2=az,
+        gyro_z_radps=gz, valid=valid,
     )
 
 
@@ -73,12 +90,14 @@ def test_convert_imu_samples_attitude_df_none_keeps_body_passthrough():
 
 
 def test_convert_imu_samples_rotates_using_matched_yaw_at_90_degrees():
-    """docs/coordinate_frames.md's worked example: at yaw=+90deg, body
-    forward maps to navigation East and body right maps to navigation
-    South (i.e. north = -right, east = forward)."""
+    """docs/coordinate_frames.md's worked example: at yaw=+90deg (level,
+    no roll/pitch), body forward maps to navigation East and body right
+    maps to navigation South (i.e. north = -right, east = forward).
+    Confirms the quaternion rotation reduces to the old yaw-only formula
+    when the vehicle is level."""
     t0 = 0
     samples = [_imu(t0, ax=0.01, ay=-0.01)]  # forward=0.01, right=-0.01
-    attitude = _attitude_df([(t0, math.pi / 2)])
+    attitude = _attitude_df([(t0, 0.0, 0.0, math.pi / 2)])
 
     result = convert_imu_samples(samples, t0_ns=t0, attitude_df=attitude)
 
@@ -87,10 +106,10 @@ def test_convert_imu_samples_rotates_using_matched_yaw_at_90_degrees():
 
 
 def test_convert_imu_samples_rotates_using_matched_yaw_at_zero_degrees():
-    """At yaw=0, rotation is identity: north=forward, east=right."""
+    """At yaw=0, level, rotation is identity: north=forward, east=right."""
     t0 = 0
     samples = [_imu(t0, ax=0.5, ay=-0.3)]
-    attitude = _attitude_df([(t0, 0.0)])
+    attitude = _attitude_df([(t0, 0.0, 0.0, 0.0)])
 
     result = convert_imu_samples(samples, t0_ns=t0, attitude_df=attitude)
 
@@ -98,12 +117,41 @@ def test_convert_imu_samples_rotates_using_matched_yaw_at_zero_degrees():
     assert result[0].ay == pytest.approx(-0.3, abs=1e-9)
 
 
+def test_convert_imu_samples_down_accel_contributes_when_pitched():
+    """The core new capability (2026-08-25 quaternion-rotation upgrade):
+    with nonzero pitch, the down-axis accel - previously dropped
+    entirely by the yaw-only rotation - now correctly contributes to
+    north/east. Hand-verified against the rotation-matrix formula: at
+    pure +90deg pitch (roll=yaw=0), north = down and east = right."""
+    t0 = 0
+    samples = [_imu(t0, ax=0.01, ay=-0.01, az=-9.81)]
+    attitude = _attitude_df([(t0, 0.0, math.pi / 2, 0.0)])
+
+    result = convert_imu_samples(samples, t0_ns=t0, attitude_df=attitude)
+
+    assert result[0].ax == pytest.approx(-9.81, abs=1e-6)  # north = down
+    assert result[0].ay == pytest.approx(-0.01, abs=1e-6)  # east = right (unaffected here)
+
+
+def test_convert_imu_samples_attitude_df_none_ignores_down_accel():
+    """The body==world passthrough path (attitude_df=None) never
+    consumes accel_down_mps2 - only meaningful once there's an attitude
+    to rotate by."""
+    t0 = 0
+    samples = [_imu(t0, ax=0.01, ay=-0.01, az=-9.81)]
+
+    result = convert_imu_samples(samples, t0_ns=t0, attitude_df=None)
+
+    assert result[0].ax == 0.01
+    assert result[0].ay == -0.01
+
+
 def test_convert_imu_samples_uses_nearest_attitude_within_tolerance():
     t0 = 1_000_000_000
     samples = [_imu(t0)]  # forward=ax default 0.1, right=ay default 0.2
     # nearest attitude sample is 5ms away, well within the 20ms default
     # tolerance - should still match and rotate.
-    attitude = _attitude_df([(t0 - 5_000_000, math.pi / 2), (t0 + 50_000_000, 0.0)])
+    attitude = _attitude_df([(t0 - 5_000_000, 0.0, 0.0, math.pi / 2), (t0 + 50_000_000, 0.0, 0.0, 0.0)])
 
     result = convert_imu_samples(samples, t0_ns=t0, attitude_df=attitude)
 
@@ -116,7 +164,7 @@ def test_convert_imu_samples_drops_samples_with_no_attitude_within_tolerance():
     samples = [_imu(t0), _imu(t0 + 1_000_000)]
     # only one attitude sample, 100ms away from both - outside the 20ms
     # default tolerance for both, so both IMU samples should be dropped.
-    attitude = _attitude_df([(500_000_000, 0.0)])
+    attitude = _attitude_df([(500_000_000, 0.0, 0.0, 0.0)])
 
     result = convert_imu_samples(samples, t0_ns=t0, attitude_df=attitude)
 

@@ -18,11 +18,15 @@ Topic selection (see docs/px4_measured_topics.md §2 for rationale):
     IMU:  sensor_combined
     GNSS: vehicle_gps_position
 
-Scope: 2D only. Drops z/down accel and x/y gyro components, per
-docs/coordinate_frames.md's 2D-only scope. Does not perform the
-lat/lon -> local north/east conversion - that belongs to the second
-conversion step, since it requires a reference origin decision that
-is not this module's concern.
+Scope: 2D output (north/east only), per docs/coordinate_frames.md's
+2D-only scope - but ImuSample now carries the body Z/down accel
+component too (added 2026-08-25), since a correct body->NED rotation
+by quaternion needs all three body-frame components even though only
+two come out the other end (see px4_conversion.py). x/y gyro remain
+dropped - nothing downstream needs vehicle-frame roll/pitch rate.
+Does not perform the lat/lon -> local north/east conversion - that
+belongs to the second conversion step, since it requires a reference
+origin decision that is not this module's concern.
 """
 
 from __future__ import annotations
@@ -87,6 +91,7 @@ def load_imu_samples(ulog, topic: str = IMU_TOPIC, instance: int = 0) -> list[Im
                     float(data["accelerometer_m_s2[1]"][i]),
                 ),
                 gyro_z_radps=float(data["gyro_rad[2]"][i]),
+                accel_down_mps2=float(data["accelerometer_m_s2[2]"][i]),
                 valid=True,
                 sequence=i,
                 source_topic=topic,
@@ -129,34 +134,72 @@ def load_gnss_samples(ulog, topic: str = GNSS_TOPIC, instance: int = 0) -> list[
     return samples
 
 
+def load_attitude_quaternion_df(ulog, topic: str = ATTITUDE_TOPIC, instance: int = 0) -> pd.DataFrame:
+    """Extract the raw body->navigation quaternion from a PX4 ULog's
+    vehicle_attitude topic.
+
+    Returns a DataFrame with `timestamp_ns` (int64) and `qw`, `qx`, `qy`,
+    `qz` (float) columns, one row per published attitude sample - PX4's
+    q[0..3] in its native w,x,y,z (Hamilton) order. This is the base
+    attitude loader; load_attitude_rpy_df/load_attitude_yaw_df derive
+    Euler angles from it for diagnostics, but the quaternion itself is
+    what src/px4_conversion.py uses for the actual body->NED rotation
+    (2026-08-25: switched from a yaw-only Euler rotation to a full
+    quaternion-vector rotation - see that module's docstring for why:
+    yaw-only ignored roll/pitch, and Euler angles are singular at
+    pitch=+-90deg regardless, which this flight got close to).
+    """
+    dataset = _find_dataset(ulog, topic, instance)
+    if dataset is None:
+        return pd.DataFrame({
+            "timestamp_ns": pd.Series(dtype="int64"),
+            "qw": pd.Series(dtype="float64"),
+            "qx": pd.Series(dtype="float64"),
+            "qy": pd.Series(dtype="float64"),
+            "qz": pd.Series(dtype="float64"),
+        })
+
+    data = dataset.data
+    n = len(data["timestamp"])
+    return pd.DataFrame({
+        "timestamp_ns": np.asarray(data["timestamp"][:n], dtype=np.int64) * _US_TO_NS,
+        "qw": np.asarray(data["q[0]"][:n], dtype=float),
+        "qx": np.asarray(data["q[1]"][:n], dtype=float),
+        "qy": np.asarray(data["q[2]"][:n], dtype=float),
+        "qz": np.asarray(data["q[3]"][:n], dtype=float),
+    })
+
+
 def load_attitude_rpy_df(ulog, topic: str = ATTITUDE_TOPIC, instance: int = 0) -> pd.DataFrame:
     """Extract roll/pitch/yaw (rad) from a PX4 ULog's vehicle_attitude
     quaternions.
 
     Returns a DataFrame with `timestamp_ns` (int64), `roll_rad`,
     `pitch_rad`, `yaw_rad` (float) columns, one row per published
-    attitude sample. This is a reference/auxiliary stream, not part of
-    ImuSample/GnssSample's frozen schema.
+    attitude sample. This is a reference/auxiliary stream for
+    diagnostics (scripts/correlate_disagreement_with_attitude.py) -
+    px4_conversion.py's actual rotation uses the raw quaternion
+    (load_attitude_quaternion_df), not these Euler angles, specifically
+    to avoid the gimbal-lock singularity near pitch=+-90deg that Euler
+    decomposition has and this flight got close to (pitch up to ~87deg
+    measured on run_01.ulg).
 
-    Added 2026-08-25 while diagnosing why px4_conversion.py's yaw-only
-    body->NED accel rotation didn't reduce (and slightly worsened) the
-    EKF-vs-PX4 disagreement on a real full-yaw flight: sensor_combined's
-    accel is raw, gravity-included specific force
-    (docs/px4_raw_vs_fused.md), and yaw-only rotation ignores how
+    Added 2026-08-25 while diagnosing why px4_conversion.py's original
+    yaw-only body->NED accel rotation didn't reduce (and slightly
+    worsened) the EKF-vs-PX4 disagreement on a real full-yaw flight:
+    sensor_combined's accel is raw, gravity-included specific force
+    (docs/px4_raw_vs_fused.md), and yaw-only rotation ignored how
     roll/pitch project gravity onto the body forward/right axes whenever
     the vehicle isn't level - which any real translational maneuvering
-    (banking turns) involves. roll_rad/pitch_rad let that be checked
-    directly (see scripts/correlate_disagreement_with_attitude.py)
-    without changing the rotation itself, which stays yaw-only for now.
+    (banking turns) involves.
 
-    All three angles use the standard ZYX-Euler decomposition from a
-    body->navigation quaternion (w,x,y,z order, PX4's q[0..3]), matching
-    docs/coordinate_frames.md's yaw convention. pitch_rad's arcsin
-    argument is clamped to [-1, 1] to absorb float error right at the
-    ±90° gimbal-lock boundary.
+    All three angles use the standard ZYX-Euler decomposition from the
+    body->navigation quaternion, matching docs/coordinate_frames.md's
+    yaw convention. pitch_rad's arcsin argument is clamped to [-1, 1] to
+    absorb float error right at the gimbal-lock boundary.
     """
-    dataset = _find_dataset(ulog, topic, instance)
-    if dataset is None:
+    quat = load_attitude_quaternion_df(ulog, topic=topic, instance=instance)
+    if quat.empty:
         return pd.DataFrame({
             "timestamp_ns": pd.Series(dtype="int64"),
             "roll_rad": pd.Series(dtype="float64"),
@@ -164,24 +207,12 @@ def load_attitude_rpy_df(ulog, topic: str = ATTITUDE_TOPIC, instance: int = 0) -
             "yaw_rad": pd.Series(dtype="float64"),
         })
 
-    data = dataset.data
-    n = len(data["timestamp"])
-    timestamp_ns = np.asarray(data["timestamp"][:n], dtype=np.int64) * _US_TO_NS
-
-    q0 = np.asarray(data["q[0]"][:n], dtype=float)
-    q1 = np.asarray(data["q[1]"][:n], dtype=float)
-    q2 = np.asarray(data["q[2]"][:n], dtype=float)
-    q3 = np.asarray(data["q[3]"][:n], dtype=float)
-
-    roll_rad = np.arctan2(2.0 * (q0 * q1 + q2 * q3), 1.0 - 2.0 * (q1**2 + q2**2))
-    pitch_rad = np.arcsin(np.clip(2.0 * (q0 * q2 - q3 * q1), -1.0, 1.0))
-    yaw_rad = np.arctan2(2.0 * (q0 * q3 + q1 * q2), 1.0 - 2.0 * (q2**2 + q3**2))
-
+    w, x, y, z = quat["qw"], quat["qx"], quat["qy"], quat["qz"]
     return pd.DataFrame({
-        "timestamp_ns": timestamp_ns,
-        "roll_rad": roll_rad,
-        "pitch_rad": pitch_rad,
-        "yaw_rad": yaw_rad,
+        "timestamp_ns": quat["timestamp_ns"],
+        "roll_rad": np.arctan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x**2 + y**2)),
+        "pitch_rad": np.arcsin(np.clip(2.0 * (w * y - z * x), -1.0, 1.0)),
+        "yaw_rad": np.arctan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (y**2 + z**2)),
     })
 
 
@@ -189,18 +220,14 @@ def load_attitude_yaw_df(ulog, topic: str = ATTITUDE_TOPIC, instance: int = 0) -
     """Extract yaw (rad) from a PX4 ULog's vehicle_attitude quaternions.
 
     Returns a DataFrame with `timestamp_ns` (int64) and `yaw_rad` (float)
-    columns, one row per published attitude sample. This is a reference/
-    auxiliary stream, not part of ImuSample/GnssSample's frozen schema -
-    it's consumed only by src/px4_conversion.py to rotate body-frame IMU
-    accel into the world/NED frame the EKF assumes (see ekf.py's frame
-    assumption docstring), not carried downstream as a sensor measurement
-    in its own right.
+    columns, one row per published attitude sample. Diagnostic use only
+    (scripts/compare_against_px4.py's yaw-range printout,
+    scripts/correlate_disagreement_with_attitude.py's yaw cross-check) -
+    px4_conversion.py's rotation itself uses load_attitude_quaternion_df
+    directly, not this.
 
     Thin wrapper around load_attitude_rpy_df, kept as its own function
-    since it's the stable public contract px4_conversion.py and
-    scripts/compare_against_px4.py already depend on - roll_rad/
-    pitch_rad were added later (2026-08-25) for diagnostics only, not to
-    change what the rotation pipeline consumes.
+    for callers that only care about yaw.
     """
     rpy = load_attitude_rpy_df(ulog, topic=topic, instance=instance)
     return rpy[["timestamp_ns", "yaw_rad"]]

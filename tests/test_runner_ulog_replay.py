@@ -277,24 +277,28 @@ def test_own_estimate_reference_still_filters_by_xy_valid_by_default(monkeypatch
     assert metrics["n_matched_to_reference"] < _N_IMU  # some rows correctly dropped
 
 
-def test_stage1_stage2_wiring_applies_yaw_rotation_to_accel():
-    """run_experiment_from_ulog now loads attitude and threads it through
-    convert_imu_samples (px4_conversion.py's 2026-08-25 fix for the
-    Week3 ~17x EKF-vs-PX4 disagreement). This checks that wiring actually
-    rotates accel, not just that the pipeline still runs without error."""
-    from src.px4_adapter import load_attitude_yaw_df, load_imu_samples
+def test_stage1_stage2_wiring_applies_quaternion_rotation_to_accel():
+    """run_experiment_from_ulog now loads the full attitude quaternion
+    and threads it through convert_imu_samples (px4_conversion.py's
+    2026-08-25 quaternion-rotation fix for the Week3 ~17x EKF-vs-PX4
+    disagreement). This checks that wiring actually rotates accel, not
+    just that the pipeline still runs without error."""
+    from src.px4_adapter import load_attitude_quaternion_df, load_imu_samples
     from src.px4_conversion import common_t0_ns, convert_imu_samples
 
     ulog = _FakeULog([_make_imu_dataset(), _make_attitude_dataset(yaw_rad=math.pi / 2)])
     imu_samples = load_imu_samples(ulog)
-    attitude_df = load_attitude_yaw_df(ulog)
+    attitude_df = load_attitude_quaternion_df(ulog)
     t0 = common_t0_ns(imu_samples, [])
 
     measurements = convert_imu_samples(imu_samples, t0_ns=t0, attitude_df=attitude_df)
 
-    # fixture body accel is forward=0.01, right=-0.01 (see _make_imu_dataset).
-    # At yaw=+90deg, docs/coordinate_frames.md's rotation gives
-    # north = -right = 0.01, east = forward = 0.01 - different from the
-    # unrotated body values, proving the rotation actually happened.
+    # fixture body accel is forward=0.01, right=-0.01, down=-9.81 (see
+    # _make_imu_dataset). At yaw=+90deg with no roll/pitch, the down
+    # term's coefficient vanishes (see px4_conversion.py's
+    # _rotate_body_to_ned_horizontal), so this reduces to the old
+    # yaw-only result: north = -right = 0.01, east = forward = 0.01 -
+    # different from the unrotated body values, proving the rotation
+    # actually happened.
     assert measurements[0].ax == pytest.approx(0.01, abs=1e-9)
     assert measurements[0].ay == pytest.approx(0.01, abs=1e-9)

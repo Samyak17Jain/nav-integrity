@@ -40,15 +40,38 @@ already expressed in the world/NED frame" - valid for the synthetic
 simulator, which never yaws, but not for real flights). N confirmed
 this as the root cause of Week3's ~17x EKF-vs-PX4 disagreement
 (docs/px4_comparison.md): a controlled near-zero-yaw log dropped the
-disagreement from 866.84cm to 3.56cm (~244x). convert_imu_samples()
-now accepts an optional attitude_df (src.px4_adapter.load_attitude_yaw_df)
-and rotates body-frame accel into NED using the nearest-in-time yaw,
-per docs/coordinate_frames.md's body->navigation rotation convention.
+disagreement from 866.84cm to 3.56cm (~244x).
+
+UPDATED (2026-08-25, same day): a first attempt rotated by yaw alone
+(Euler angle from the quaternion). N reran the original full-yaw
+`run_01.ulg` with that fix and disagreement did NOT improve - 866.84cm
+-> 889.32cm RMSE, max error up ~43%. Root cause: yaw-only rotation
+ignores roll/pitch, and `sensor_combined`'s accel is raw,
+gravity-included specific force (docs/px4_raw_vs_fused.md) - gravity
+only stays off the body forward/right axes when the vehicle is level.
+D's diagnostic (scripts/correlate_disagreement_with_attitude.py)
+confirmed disagreement correlates much more with |roll|/|pitch|
+(0.57/0.62) than |yaw| (0.12) on `run_01.ulg`, where pitch reached
+~87deg - close enough to the +-90deg gimbal-lock singularity that
+Euler angles are a bad basis for the rotation itself (a yaw
+cross-check against PX4's own heading agreed to 0.26deg on average but
+was off by up to 139deg at the extremes, consistent with gimbal-lock
+instability).
+
+convert_imu_samples() now rotates using the raw quaternion directly
+(src.px4_adapter.load_attitude_quaternion_df) via the standard
+quaternion-to-rotation-matrix formula - no trigonometry, no Euler
+angles, no gimbal-lock singularity. This needs all three body-frame
+accel components, which is why ImuSample gained accel_down_mps2
+(interfaces.py, same day). Gravity compensation is NOT applied here
+yet - deliberately staged: verify the isolated quaternion rotation's
+effect on run_01.ulg first, then decide whether gravity compensation
+is still needed, per team decision. ekf.py is unchanged; the 2D
+ax/ay contract it consumes is identical, just computed more correctly
+upstream.
 """
 
 from __future__ import annotations
-
-import math
 
 import numpy as np
 import pandas as pd
@@ -58,35 +81,65 @@ from src.geodetic import lla_to_local_ne
 from src.interfaces import GnssSample, ImuSample
 
 _NS_TO_S = 1e-9
-_DEFAULT_YAW_MATCH_TOLERANCE_NS = 20_000_000  # 20ms; attitude publishes ~250Hz (~4ms nominal spacing)
+_DEFAULT_ATTITUDE_MATCH_TOLERANCE_NS = 20_000_000  # 20ms; attitude publishes ~250Hz (~4ms nominal spacing)
+_QUATERNION_COLUMNS = ["timestamp_ns", "qw", "qx", "qy", "qz"]
 
 
-def _match_yaw_rad(
+def _match_quaternion(
     timestamps_ns: list[int],
     attitude_df: pd.DataFrame,
-    tolerance_ns: int = _DEFAULT_YAW_MATCH_TOLERANCE_NS,
+    tolerance_ns: int = _DEFAULT_ATTITUDE_MATCH_TOLERANCE_NS,
 ) -> np.ndarray:
-    """Nearest-in-time match of each IMU timestamp to attitude_df's yaw_rad.
+    """Nearest-in-time match of each IMU timestamp to attitude_df's
+    quaternion (qw, qx, qy, qz).
 
-    attitude_df must have `timestamp_ns` (int) and `yaw_rad` (float)
-    columns (src.px4_adapter.load_attitude_yaw_df). Order-independent -
-    handles unsorted input. Timestamps with nothing in attitude_df within
-    tolerance_ns come back as NaN, same convention pandas.merge_asof uses.
+    attitude_df must have the columns in _QUATERNION_COLUMNS
+    (src.px4_adapter.load_attitude_quaternion_df). Order-independent -
+    handles unsorted input. Returns an (N, 4) array; timestamps with
+    nothing in attitude_df within tolerance_ns come back as NaN rows,
+    same convention pandas.merge_asof uses.
     """
     order = np.argsort(timestamps_ns)
     sorted_ts = np.asarray(timestamps_ns, dtype=np.int64)[order]
 
     merged = pd.merge_asof(
         pd.DataFrame({"timestamp_ns": sorted_ts}),
-        attitude_df[["timestamp_ns", "yaw_rad"]].sort_values("timestamp_ns"),
+        attitude_df[_QUATERNION_COLUMNS].sort_values("timestamp_ns"),
         on="timestamp_ns",
         direction="nearest",
         tolerance=tolerance_ns,
     )
 
-    yaw_rad = np.empty(len(timestamps_ns), dtype=float)
-    yaw_rad[order] = merged["yaw_rad"].to_numpy()
-    return yaw_rad
+    quaternion = np.empty((len(timestamps_ns), 4), dtype=float)
+    quaternion[order] = merged[["qw", "qx", "qy", "qz"]].to_numpy()
+    return quaternion
+
+
+def _rotate_body_to_ned_horizontal(
+    forward: float, right: float, down: float, qw: float, qx: float, qy: float, qz: float,
+) -> tuple[float, float]:
+    """Rotate a body-frame (FRD) vector into NED using the body->nav
+    quaternion, returning only the horizontal (north, east) components -
+    the vertical (down) component of the rotated vector isn't needed
+    since the EKF stays 2D.
+
+    Standard quaternion-to-rotation-matrix formula (first two rows only,
+    since that's all that's consumed): no trigonometry, so no Euler
+    gimbal-lock singularity at pitch=+-90deg. Reduces to the earlier
+    yaw-only rotation exactly when qx=qy=0 (pure yaw) - see
+    tests/test_px4_conversion.py for that equivalence check.
+    """
+    north = (
+        (1.0 - 2.0 * (qy**2 + qz**2)) * forward
+        + 2.0 * (qx * qy - qw * qz) * right
+        + 2.0 * (qx * qz + qw * qy) * down
+    )
+    east = (
+        2.0 * (qx * qy + qw * qz) * forward
+        + (1.0 - 2.0 * (qx**2 + qz**2)) * right
+        + 2.0 * (qy * qz - qw * qx) * down
+    )
+    return north, east
 
 
 def convert_imu_samples(
@@ -102,47 +155,49 @@ def convert_imu_samples(
     the estimator state" principle, applied here at the earliest point
     it can be applied.
 
-    attitude_df (src.px4_adapter.load_attitude_yaw_df's output), if
-    given, rotates each sample's body-frame accel [forward, right] into
-    the NED world frame [north, east] using the nearest-in-time yaw -
-    required for real PX4 flights with any yaw, since ekf.py assumes
-    accel is already world-frame. Samples with no attitude match within
-    tolerance are dropped (same "don't feed the estimator a guess"
-    reasoning as the valid=False filter above) rather than passed through
-    unrotated.
+    attitude_df (src.px4_adapter.load_attitude_quaternion_df's output),
+    if given, rotates each sample's body-frame accel
+    [forward, right, down] into the NED world frame [north, east] using
+    the nearest-in-time quaternion - required for real PX4 flights with
+    any roll/pitch/yaw, since ekf.py assumes accel is already
+    world-frame. No gravity compensation is applied (see this module's
+    docstring - deliberately staged). Samples with no attitude match
+    within tolerance are dropped (same "don't feed the estimator a
+    guess" reasoning as the valid=False filter above) rather than
+    passed through unrotated.
 
-    attitude_df=None keeps the old body==world passthrough - only valid
-    when yaw is known to stay ~0 (e.g. the synthetic simulator, which
-    never yaws). Passing an attitude_df that turns out to be empty (the
-    source log had no vehicle_attitude data at all) raises, since that's
-    a real data problem, not a chosen fallback.
+    attitude_df=None keeps the old body==world passthrough (down is
+    ignored entirely in this path) - only valid when attitude is known
+    to stay ~level with no yaw (e.g. the synthetic simulator, which
+    never rotates). Passing an attitude_df that turns out to be empty
+    (the source log had no vehicle_attitude data at all) raises, since
+    that's a real data problem, not a chosen fallback.
     """
     valid_samples = [s for s in samples if s.valid]
     if not valid_samples:
         return []
 
-    yaw_rad = None
+    quaternion = None
     if attitude_df is not None:
         if attitude_df.empty:
             raise ValueError(
                 "attitude_df was given but has no rows - can't rotate "
-                "body-frame accel into NED without yaw. Pass "
+                "body-frame accel into NED without attitude. Pass "
                 "attitude_df=None only when body==world is actually a "
-                "safe assumption (e.g. synthetic data that never yaws)."
+                "safe assumption (e.g. synthetic data that never rotates)."
             )
-        yaw_rad = _match_yaw_rad([s.timestamp_ns for s in valid_samples], attitude_df)
+        quaternion = _match_quaternion([s.timestamp_ns for s in valid_samples], attitude_df)
 
     measurements = []
     for i, s in enumerate(valid_samples):
-        if yaw_rad is not None and math.isnan(yaw_rad[i]):
+        if quaternion is not None and np.isnan(quaternion[i]).any():
             continue  # no attitude sample within tolerance - drop rather than guess
 
         t = (s.timestamp_ns - t0_ns) * _NS_TO_S
         forward, right = s.accel_body_mps2
-        if yaw_rad is not None:
-            psi = yaw_rad[i]
-            ax = math.cos(psi) * forward - math.sin(psi) * right
-            ay = math.sin(psi) * forward + math.cos(psi) * right
+        if quaternion is not None:
+            qw, qx, qy, qz = quaternion[i]
+            ax, ay = _rotate_body_to_ned_horizontal(forward, right, s.accel_down_mps2, qw, qx, qy, qz)
         else:
             ax, ay = forward, right
 

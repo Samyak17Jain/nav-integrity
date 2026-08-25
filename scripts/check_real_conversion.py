@@ -7,7 +7,7 @@ import sys
 
 from pyulog import ULog
 
-from src.px4_adapter import load_attitude_yaw_df, load_gnss_samples, load_imu_samples
+from src.px4_adapter import load_attitude_quaternion_df, load_gnss_samples, load_imu_samples
 from src.px4_conversion import common_t0_ns, convert_gnss_samples, convert_imu_samples
 
 
@@ -17,7 +17,7 @@ def main():
 
     imu_samples = load_imu_samples(ulog)
     gnss_samples = load_gnss_samples(ulog)
-    attitude_df = load_attitude_yaw_df(ulog)
+    attitude_df = load_attitude_quaternion_df(ulog)
     print(f"Stage 1: {len(imu_samples)} IMU samples, {len(gnss_samples)} GNSS samples, "
           f"{len(attitude_df)} attitude samples")
 

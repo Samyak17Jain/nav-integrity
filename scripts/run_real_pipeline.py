@@ -23,7 +23,7 @@ import pandas as pd
 from pyulog import ULog
 
 from src.ekf import run_estimator
-from src.px4_adapter import load_attitude_yaw_df, load_gnss_samples, load_imu_samples
+from src.px4_adapter import load_attitude_quaternion_df, load_gnss_samples, load_imu_samples
 from src.px4_conversion import (
     common_t0_ns,
     convert_gnss_samples,
@@ -70,7 +70,7 @@ def main():
     print(f"Stage 1: {len(imu_samples)} IMU samples, {len(gnss_samples)} GNSS samples")
 
     # --- stage 2: source-facing -> pipeline-facing measurements ---
-    attitude_df = load_attitude_yaw_df(ulog)
+    attitude_df = load_attitude_quaternion_df(ulog)
     print(f"Stage 1: {len(attitude_df)} attitude samples (for body->NED accel rotation)")
 
     t0 = common_t0_ns(imu_samples, gnss_samples)

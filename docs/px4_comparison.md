@@ -179,6 +179,64 @@ is deliberately NOT implemented yet. It overlaps Person N's Week4 item
 not just diagnosed by D alone. The rotation in `px4_conversion.py`
 stays yaw-only for now.
 
+## Update (2026-08-25, staged fix, part 1 of 2): diagnostic confirms roll/pitch, quaternion rotation implemented
+
+N ran the diagnostic against `run_01.ulg`:
+
+- `corr(disagreement, |roll|)` = **0.570**
+- `corr(disagreement, |pitch|)` = **0.624**
+- `corr(disagreement, |yaw|)` = 0.121
+- Roll range: -179.9° to 180.0° · Pitch range: -85.5° to 87.1°
+- Yaw cross-check vs. `vehicle_local_position.heading`: mean abs diff
+  0.26° (26,997 matched samples), **max abs diff 139.18°**
+
+Disagreement correlates far more with roll/pitch than yaw, supporting
+the gravity-contamination theory over a yaw-sign bug (the yaw
+cross-check's excellent mean agreement rules that out directly). The
+large *max* yaw-cross-check outlier, alongside pitch reaching ~87°, is
+its own finding: that's close enough to the ±90° gimbal-lock boundary
+that any Euler-angle decomposition (roll/pitch/yaw individually) is
+numerically ill-conditioned there — small attitude changes can swing
+individually-extracted angles by a lot even though the physical
+orientation barely moved. That's a reason to avoid Euler angles for
+the rotation itself, on top of the roll/pitch-vs-yaw correlation
+result.
+
+**Team decision:** rotate using the raw quaternion directly (no Euler
+angles, no gimbal-lock singularity), staged as two independently
+measurable steps, gravity compensation deferred until step 1 is
+verified:
+
+1. **Plumb the down/Z accel component through.** `interfaces.py`'s
+   `ImuSample.accel_body_mps2` was `[forward, right]` only — a
+   quaternion rotation needs all three body-frame components, since
+   the down term's coefficient in the rotation matrix is nonzero
+   whenever there's roll/pitch (exactly the regime being fixed). Added
+   `ImuSample.accel_down_mps2` (default 0.0, so old 2D-only
+   callers/tests are unaffected); `px4_adapter.py`'s `load_imu_samples()`
+   now populates it from `accelerometer_m_s2[2]` (previously dropped).
+2. **Quaternion-vector rotation in `px4_conversion.py`.**
+   `src/px4_adapter.py` gained `load_attitude_quaternion_df()` (raw
+   qw/qx/qy/qz, no Euler conversion). `convert_imu_samples()` now
+   rotates using the standard quaternion-to-rotation-matrix formula
+   instead of the yaw-only trig formula — mathematically reduces to
+   the exact old yaw-only result when roll=pitch=0 (unit tested).
+   **No gravity compensation applied yet** — deliberately isolated so
+   the rotation's effect can be measured on its own first.
+
+`ekf.py` is unchanged; `run_experiment_from_ulog()` and all real-log
+scripts wire the new quaternion attitude through automatically. Full
+suite: 117 passed/1 skipped, ruff clean.
+
+**Not yet done (part 2):** rerunning `run_01.ulg` with this quaternion
+rotation (still no gravity compensation) to compare against both
+baselines — 866.84cm (original, no rotation) and 889.32cm (yaw-only
+rotation). No real `.ulg` file in this environment; whoever has
+`run_01.ulg` should run `scripts/compare_against_px4.py run_01.ulg`
+and report the new RMSE here. **Only if this shows meaningful
+improvement should gravity compensation be attempted next** — per
+team decision, not before.
+
 ## Related findings surfaced during this work
 
 - `load_local_position_df()`'s `require_valid=True` default previously

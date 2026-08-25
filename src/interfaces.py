@@ -34,6 +34,13 @@ class ImuSample:
     timestamp_ns: int
     accel_body_mps2: Vector2  # [forward, right], body frame
     gyro_z_radps: float       # yaw rate
+    # body Z axis (down, FRD), added 2026-08-25: a correct body->NED
+    # rotation by quaternion (not just yaw) needs all three body-frame
+    # accel components - the down component mixes into north/east
+    # whenever there's roll/pitch (see src/px4_conversion.py). Default
+    # 0.0 keeps existing 2D-only callers/tests (synthetic data, older
+    # fixtures) working unchanged.
+    accel_down_mps2: float = 0.0
     valid: bool = True
     sequence: Optional[int] = None
     source_topic: Optional[str] = None

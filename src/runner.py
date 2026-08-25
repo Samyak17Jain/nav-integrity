@@ -401,7 +401,7 @@ def run_experiment_from_ulog(
     from pyulog import ULog
 
     from src.px4_adapter import (
-        load_attitude_yaw_df,
+        load_attitude_quaternion_df,
         load_estimator_status_flags_df,
         load_gnss_samples,
         load_imu_samples,
@@ -423,12 +423,12 @@ def run_experiment_from_ulog(
     # --- stage 1 + stage 2: ULog -> pipeline-facing DataFrames ---
     imu_samples = load_imu_samples(ulog)
     gnss_samples = load_gnss_samples(ulog)
-    attitude_df = load_attitude_yaw_df(ulog)
+    attitude_df = load_attitude_quaternion_df(ulog)
     t0_ns = common_t0_ns(imu_samples, gnss_samples)
 
-    # attitude_df rotates body-frame accel into NED using real yaw -
-    # required for real flights (see px4_conversion.py's 2026-08-25 fix
-    # note); the synthetic scenario path never calls convert_imu_samples.
+    # attitude_df rotates body-frame accel into NED using the full
+    # quaternion (not just yaw - see px4_conversion.py's docstring for
+    # why); the synthetic scenario path never calls convert_imu_samples.
     imu_df = imu_measurements_to_df(
         convert_imu_samples(imu_samples, t0_ns=t0_ns, attitude_df=attitude_df)
     )
