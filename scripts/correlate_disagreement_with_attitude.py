@@ -1,28 +1,30 @@
 """
-Diagnose whether roll/pitch (not just yaw) correlates with where the
-EKF-vs-PX4 disagreement is worst on a real PX4 log.
+Diagnose what's still driving the EKF-vs-PX4 disagreement on a real PX4
+log, after the quaternion body->NED rotation fix.
 
-Background (docs/px4_comparison.md): src/px4_conversion.py's yaw-only
-body->NED accel rotation (2026-08-25 fix) did not reduce the ~17x
-EKF-vs-PX4 disagreement on the original run_01.ulg flight - RMSE moved
-from 866.84cm to 889.32cm (slightly worse), with a much bigger jump in
-max disagreement (2395.65cm -> 3428.24cm, ~43%) than in RMSE (~2.6%).
-That asymmetry doesn't look like a uniform sign/formula bug in the
-rotation (independently verified against docs/coordinate_frames.md's
-reference formula in code review) - it looks like an intermittent,
-geometry-dependent effect. Leading theory: sensor_combined's accel is
-raw, gravity-included specific force (docs/px4_raw_vs_fused.md), and
-the yaw-only rotation never accounts for how roll/pitch project gravity
-onto the body forward/right axes whenever the vehicle isn't level -
-which real translational maneuvering (banking turns) requires.
+History (see docs/px4_comparison.md for full detail):
+  - Yaw-only rotation (first fix) did NOT help on run_01.ulg: RMSE
+    866.84cm -> 889.32cm (worse). This script's roll/pitch/yaw
+    correlation found disagreement correlates far more with roll
+    (0.570) and pitch (0.624) than yaw (0.121), and pitch reached
+    ~87deg - near Euler angles' gimbal-lock boundary.
+  - Full quaternion rotation (second fix, no Euler angles, no gravity
+    compensation - ruled out by construction, see px4_conversion.py's
+    docstring) reduced RMSE to 627.27cm (-27.6% vs. original) - a real
+    but partial improvement. Still >12x PX4's own 50.13cm error floor.
+  - Current theory (2026-08-25, stage 5): attitude/IMU timestamp
+    matching staleness during fast rotation. px4_conversion.py's
+    _interpolate_quaternion() now SLERP-interpolates between
+    bracketing attitude samples instead of snapping to the nearest
+    one - this script's angular-rate correlation checks whether
+    disagreement tracks rotation *speed*, which is what staleness
+    would predict (more staleness error the faster the vehicle is
+    turning), separately from the angle-magnitude correlations above.
 
-This script does NOT change the rotation - it's still yaw-only, by
-team decision (2026-08-25: diagnose first, no 3D-attitude rewrite and
-no EKF changes yet). It just measures whether disagreement actually
-correlates with roll/pitch, and separately cross-checks our
-quaternion-derived yaw against vehicle_local_position's own heading
-field where the log has one (N's suggested sanity check against a
-yaw-sign/convention bug).
+This script does not implement fixes itself (except reading the
+now-SLERP-based rotation's output via compute_disagreement_df, which
+calls the real pipeline) - it measures things to decide where to look
+next.
 
 Usage:
     python scripts/correlate_disagreement_with_attitude.py /path/to/run_01.ulg
@@ -41,7 +43,12 @@ import numpy as np
 import pandas as pd
 from pyulog import ULog
 
-from src.px4_adapter import load_attitude_rpy_df, load_gnss_samples, load_imu_samples
+from src.px4_adapter import (
+    load_attitude_quaternion_df,
+    load_attitude_rpy_df,
+    load_gnss_samples,
+    load_imu_samples,
+)
 from src.px4_conversion import common_t0_ns
 from src.runner import run_experiment_from_ulog
 
@@ -80,6 +87,56 @@ def attach_attitude(disagreement_df: pd.DataFrame, ulog: ULog, t0_ns: int) -> pd
         attitude[["t", "roll_rad", "pitch_rad", "yaw_rad"]].sort_values("t"),
         on="t", direction="nearest", tolerance=_ATTITUDE_MATCH_TOLERANCE_S,
     ).dropna(subset=["roll_rad", "pitch_rad", "yaw_rad"])
+
+
+def compute_angular_rate_df(ulog: ULog, t0_ns: int) -> pd.DataFrame:
+    """Angular rate (rad/s) between consecutive attitude samples, via
+    the quaternion geodesic angle divided by dt - captures rotation
+    about any axis (not just yaw), so it's a direct test of the
+    "attitude staleness during fast rotation" theory: if disagreement
+    correlates with how fast the vehicle is rotating (not just how far
+    it's rotated), that's evidence for a timing/interpolation-related
+    contributor rather than a purely geometric one.
+
+    Each rate value describes the interval between two consecutive
+    attitude samples; assigned to that interval's midpoint timestamp
+    for correlation against the (differently-sampled) disagreement
+    series.
+    """
+    attitude = load_attitude_quaternion_df(ulog)
+    if len(attitude) < 2:
+        return pd.DataFrame({"t": pd.Series(dtype="float64"), "angular_rate_radps": pd.Series(dtype="float64")})
+
+    attitude = attitude.sort_values("timestamp_ns").reset_index(drop=True)
+    q = attitude[["qw", "qx", "qy", "qz"]].to_numpy()
+    ts_ns = attitude["timestamp_ns"].to_numpy()
+
+    dot = np.abs(np.sum(q[:-1] * q[1:], axis=1))
+    dot = np.clip(dot, -1.0, 1.0)
+    angle_rad = 2.0 * np.arccos(dot)
+    dt_s = (ts_ns[1:] - ts_ns[:-1]) * 1e-9
+    with np.errstate(divide="ignore", invalid="ignore"):
+        rate = np.where(dt_s > 0, angle_rad / dt_s, 0.0)
+
+    mid_t_ns = (ts_ns[:-1].astype(np.int64) + ts_ns[1:].astype(np.int64)) // 2
+    return pd.DataFrame({
+        "t": (mid_t_ns - t0_ns) * 1e-9,
+        "angular_rate_radps": rate,
+    })
+
+
+def attach_angular_rate(merged: pd.DataFrame, ulog: ULog, t0_ns: int) -> pd.DataFrame:
+    """Nearest-match angular rate onto an already-attitude-merged
+    disagreement DataFrame (see attach_attitude)."""
+    rate_df = compute_angular_rate_df(ulog, t0_ns)
+    if rate_df.empty:
+        return merged.assign(angular_rate_radps=np.nan)
+
+    return pd.merge_asof(
+        merged.sort_values("t"),
+        rate_df.sort_values("t"),
+        on="t", direction="nearest", tolerance=_ATTITUDE_MATCH_TOLERANCE_S,
+    )
 
 
 def yaw_cross_check(ulog: ULog, t0_ns: int) -> None:
@@ -121,7 +178,7 @@ def _save_plot(merged: pd.DataFrame, out_path: str) -> None:
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    fig, axes = plt.subplots(3, 1, figsize=(12, 9), sharex=True)
+    fig, axes = plt.subplots(4, 1, figsize=(12, 12), sharex=True)
 
     axes[0].plot(merged["t"], merged["disagreement_m"])
     axes[0].set_ylabel("disagreement (m)")
@@ -134,7 +191,11 @@ def _save_plot(merged: pd.DataFrame, out_path: str) -> None:
 
     axes[2].plot(merged["t"], np.degrees(merged["yaw_rad"]))
     axes[2].set_ylabel("yaw (deg)")
-    axes[2].set_xlabel("time (s)")
+
+    if "angular_rate_radps" in merged.columns:
+        axes[3].plot(merged["t"], np.degrees(merged["angular_rate_radps"]))
+    axes[3].set_ylabel("angular rate (deg/s)")
+    axes[3].set_xlabel("time (s)")
 
     fig.tight_layout()
     os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
@@ -160,10 +221,21 @@ def main() -> None:
         print("No rows with both disagreement and matched attitude data - can't correlate.")
         return
 
+    merged = attach_angular_rate(merged, ulog, t0_ns)
+
     print(f"=== Disagreement vs attitude correlation ({len(merged)} matched samples) ===")
     for col in ("roll_rad", "pitch_rad", "yaw_rad"):
         corr = merged["disagreement_m"].corr(merged[col].abs())
         print(f"corr(disagreement, |{col}|): {corr:.3f}")
+
+    rate_rows = merged.dropna(subset=["angular_rate_radps"])
+    if not rate_rows.empty:
+        corr = rate_rows["disagreement_m"].corr(rate_rows["angular_rate_radps"])
+        print(f"corr(disagreement, angular_rate): {corr:.3f}  "
+              f"({len(rate_rows)} matched samples, tests the timestamp-staleness theory)")
+        print(f"angular rate range: 0 to {np.degrees(rate_rows['angular_rate_radps'].max()):.1f} deg/s")
+    else:
+        print("No angular-rate samples matched - skipping that correlation.")
 
     print(f"\nroll range:  {np.degrees(merged['roll_rad'].min()):.1f} to "
           f"{np.degrees(merged['roll_rad'].max()):.1f} deg")

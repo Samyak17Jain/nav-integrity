@@ -2,6 +2,7 @@ import math
 import os
 import sys
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -10,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.data_io import GnssMeasurement, ImuMeasurement
 from src.interfaces import GnssSample, ImuSample
 from src.px4_conversion import (
+    _slerp,
     common_t0_ns,
     convert_gnss_samples,
     convert_imu_samples,
@@ -51,6 +53,39 @@ def _gnss(ts_ns, lat=47.397, lon=8.546, hdop=0.7, sats=10, valid=True):
         timestamp_ns=ts_ns, latitude_deg=lat, longitude_deg=lon,
         hdop=hdop, num_sats=sats, valid=valid,
     )
+
+
+def test_slerp_at_frac_zero_and_one_returns_endpoints():
+    q0 = np.array(_quat_from_rpy(0.0, 0.0, 0.0))
+    q1 = np.array(_quat_from_rpy(0.0, 0.0, math.pi / 2))
+
+    assert _slerp(q0, q1, 0.0) == pytest.approx(q0, abs=1e-9)
+    assert _slerp(q0, q1, 1.0) == pytest.approx(q1, abs=1e-9)
+
+
+def test_slerp_midpoint_of_pure_yaw_is_half_the_yaw_angle():
+    q0 = np.array(_quat_from_rpy(0.0, 0.0, 0.0))
+    q1 = np.array(_quat_from_rpy(0.0, 0.0, math.pi / 2))
+
+    mid = _slerp(q0, q1, 0.5)
+
+    expected = np.array(_quat_from_rpy(0.0, 0.0, math.pi / 4))
+    assert mid == pytest.approx(expected, abs=1e-9)
+
+
+def test_slerp_takes_shortest_path_across_the_negated_hemisphere():
+    """A quaternion and its negation represent the identical rotation.
+    slerp must not treat -q1 as a huge detour just because the sign
+    differs from q0."""
+    q0 = np.array(_quat_from_rpy(0.0, 0.0, 0.0))
+    q1 = -np.array(_quat_from_rpy(0.0, 0.0, math.pi / 2))  # same rotation as +q1, opposite sign
+
+    mid = _slerp(q0, q1, 0.5)
+
+    expected = np.array(_quat_from_rpy(0.0, 0.0, math.pi / 4))
+    # result may land on either sign of the expected quaternion (both
+    # represent the same physical rotation) - compare up to sign.
+    assert (mid == pytest.approx(expected, abs=1e-9)) or (mid == pytest.approx(-expected, abs=1e-9))
 
 
 def test_convert_imu_samples_relative_time_and_fields():
@@ -146,17 +181,49 @@ def test_convert_imu_samples_attitude_df_none_ignores_down_accel():
     assert result[0].ay == -0.01
 
 
-def test_convert_imu_samples_uses_nearest_attitude_within_tolerance():
+def test_convert_imu_samples_slerp_interpolates_between_bracketing_samples():
+    """Added 2026-08-25 (stage 4, after nearest-match was replaced with
+    SLERP interpolation to address possible attitude-staleness during
+    fast rotation): an IMU sample exactly halfway in time between a
+    yaw=0 and a yaw=90deg attitude sample should be rotated by the
+    interpolated yaw=45deg, not snapped to either endpoint."""
     t0 = 1_000_000_000
-    samples = [_imu(t0)]  # forward=ax default 0.1, right=ay default 0.2
-    # nearest attitude sample is 5ms away, well within the 20ms default
-    # tolerance - should still match and rotate.
-    attitude = _attitude_df([(t0 - 5_000_000, 0.0, 0.0, math.pi / 2), (t0 + 50_000_000, 0.0, 0.0, 0.0)])
+    samples = [_imu(t0, ax=0.1, ay=0.2)]  # forward=0.1, right=0.2
+    attitude = _attitude_df([(t0 - 2_000_000, 0.0, 0.0, 0.0), (t0 + 2_000_000, 0.0, 0.0, math.pi / 2)])
 
     result = convert_imu_samples(samples, t0_ns=t0, attitude_df=attitude)
 
-    assert result[0].ax == pytest.approx(-0.2, abs=1e-9)  # north = -right
-    assert result[0].ay == pytest.approx(0.1, abs=1e-9)   # east = forward
+    # yaw=45deg: north = cos(45)*forward - sin(45)*right, east = sin(45)*forward + cos(45)*right
+    root2_inv = math.sqrt(2) / 2
+    assert result[0].ax == pytest.approx(root2_inv * (0.1 - 0.2), abs=1e-6)
+    assert result[0].ay == pytest.approx(root2_inv * (0.1 + 0.2), abs=1e-6)
+
+
+def test_convert_imu_samples_falls_back_to_nearest_at_range_edge_within_tolerance():
+    """An IMU sample after the last (or before the first) attitude
+    sample has no right (or left) bracket to interpolate against - use
+    that single nearest sample directly if it's within tolerance."""
+    t0 = 1_000_000_000
+    samples = [_imu(t0, ax=0.5, ay=-0.3)]
+    attitude = _attitude_df([(t0 - 5_000_000, 0.0, 0.0, 0.0)])  # only one sample, 5ms before t0
+
+    result = convert_imu_samples(samples, t0_ns=t0, attitude_df=attitude)
+
+    assert result[0].ax == pytest.approx(0.5, abs=1e-9)  # yaw=0 -> identity rotation
+    assert result[0].ay == pytest.approx(-0.3, abs=1e-9)
+
+
+def test_convert_imu_samples_drops_when_only_one_bracket_within_tolerance():
+    """If one bracketing sample is close but the other is far (a real
+    gap in the attitude stream on one side), don't interpolate across
+    it - drop rather than guess."""
+    t0 = 1_000_000_000
+    samples = [_imu(t0)]
+    attitude = _attitude_df([(t0 - 5_000_000, 0.0, 0.0, 0.0), (t0 + 50_000_000, 0.0, 0.0, math.pi / 2)])
+
+    result = convert_imu_samples(samples, t0_ns=t0, attitude_df=attitude)
+
+    assert result == []
 
 
 def test_convert_imu_samples_drops_samples_with_no_attitude_within_tolerance():

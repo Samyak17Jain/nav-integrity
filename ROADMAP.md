@@ -40,11 +40,21 @@ list, it goes in `later-ideas.md`, not into code.
       (yaw-only) -> **627.27cm** (−27.6% vs. original), max error
       2395.65cm/3428.24cm -> 2626.21cm. Real, meaningful improvement,
       but still >12x PX4's own 50.13cm error floor — rotation was a
-      real contributor, not the whole story. See
-      `docs/px4_comparison.md`'s "staged fix, part 2 of 2" section.
-      **Next**: gravity compensation, as its own isolated, separately-
-      measured change (not bundled with the rotation result) — per
-      team decision. **Not resolved — still blocks this gate question.**
+      real contributor, not the whole story. **Gravity compensation
+      ruled out** (not deferred, ruled out): NED's down axis is
+      *defined* as local vertical, so gravity has zero north/east
+      component in NED — with the rotation now exact, gravity
+      compensation is mathematically guaranteed to be a no-op on the
+      2D `ax`/`ay` the EKF consumes. **Revised direction**: attitude/IMU
+      timestamp matching staleness during fast rotation. D replaced
+      nearest-sample attitude matching with SLERP interpolation between
+      bracketing samples (`px4_conversion.py::_interpolate_quaternion()`),
+      and added an angular-rate correlation to the diagnostic script
+      (`scripts/correlate_disagreement_with_attitude.py`) to test
+      whether disagreement tracks rotation speed, not just angle. See
+      `docs/px4_comparison.md`'s Update sections for full detail. Full
+      suite: 126 passed/1 skipped, ruff clean. **Not yet run against a
+      real log — still blocks this gate question.**
 - [ ] What does our system show that PX4 status doesn't?
 - [ ] Does any customer care?
 - [ ] Will anyone provide real logs or platform access?
@@ -159,11 +169,27 @@ it, don't just extend it. Nobody else touches this file's math.
       "meaningful improvement" bar the team set, but still >12x PX4's
       50.13cm floor — rotation alone doesn't close the gap. See
       `docs/px4_comparison.md`'s Update sections for full detail.
-      **Stage 4 next**: gravity compensation, as its own isolated,
-      separately-measured change per team decision (not bundled with
-      the rotation result, so its individual effect on the remaining
-      627.27cm is measurable). Not yet implemented. Still blocks
-      "freeze estimator parameters" below.
+      **Stage 4 (gravity compensation) ruled out, not just deferred**:
+      re-derived the physics before implementing - NED's down axis is
+      *defined* as local vertical, so gravity has zero north/east
+      component in NED by construction. With the rotation now exact,
+      adding/subtracting gravity before or after it cannot change the
+      north/east `ax`/`ay` the 2D EKF consumes - mathematically
+      guaranteed no-op, not something worth spending implementation
+      time to confirm empirically. **Stage 5 instead**: attitude/IMU
+      timestamp matching staleness. D replaced nearest-sample attitude
+      matching with SLERP interpolation between the two bracketing
+      attitude samples (`px4_conversion.py::_interpolate_quaternion()`,
+      previously `_match_quaternion()` snapped to whichever sample was
+      closest), and added an angular-rate correlation to the
+      diagnostic script to test whether disagreement tracks rotation
+      *speed* (evidence for staleness) rather than just angle
+      magnitude. Unit tested (SLERP correctness, interpolation vs.
+      edge-fallback vs. drop-on-gap, angular-rate math). `ekf.py`
+      untouched. Full suite: 126 passed/1 skipped, ruff clean. See
+      `docs/px4_comparison.md`'s Update sections for full detail.
+      **Not yet run against a real log — still blocks "freeze estimator
+      parameters" below.**
 - [ ] Upgrade to proper 3D state representation (attitude) if not already done
 - [ ] Add barometer only after GNSS/IMU is stable
 - [ ] Add magnetometer only after documenting its failure mode

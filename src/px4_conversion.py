@@ -63,15 +63,39 @@ convert_imu_samples() now rotates using the raw quaternion directly
 quaternion-to-rotation-matrix formula - no trigonometry, no Euler
 angles, no gimbal-lock singularity. This needs all three body-frame
 accel components, which is why ImuSample gained accel_down_mps2
-(interfaces.py, same day). Gravity compensation is NOT applied here
-yet - deliberately staged: verify the isolated quaternion rotation's
-effect on run_01.ulg first, then decide whether gravity compensation
-is still needed, per team decision. ekf.py is unchanged; the 2D
-ax/ay contract it consumes is identical, just computed more correctly
-upstream.
+(interfaces.py, same day). Gravity compensation is NOT applied here -
+ruled out by construction, not just deferred: NED's down axis is
+defined as the local vertical, so gravity has zero north/east
+component in NED regardless of attitude. Given an exact rotation (as
+implemented here), adding or subtracting gravity before/after
+rotating cannot change the north/east output the 2D EKF consumes -
+only the down component, which nothing downstream reads. (Team
+verified this reasoning 2026-08-25 before deciding NOT to implement
+gravity compensation.)
+
+UPDATE (2026-08-25, stage 3 result): N reran run_01.ulg with this
+quaternion rotation - EKF-vs-PX4 RMSE 866.84cm (original) / 889.32cm
+(yaw-only) -> 627.27cm (-27.6%). Real improvement, but still >12x
+PX4's own 50.13cm error floor - a meaningful gap remains. Team
+decision: investigate attitude/IMU timestamp matching/staleness next,
+not gravity compensation (see above) and not ekf.py changes.
+
+UPDATE (2026-08-25, stage 4): _match_quaternion() (nearest-in-time,
+one sample) replaced with _interpolate_quaternion() (SLERP between the
+two bracketing attitude samples). Nearest-match can be up to ~half the
+attitude publish interval stale (~2ms typical at the measured ~250Hz
+rate, docs/px4_topic_mapping.md); during the fast rotation segments of
+run_01.ulg (full yaw range, pitch to ~87deg), that staleness could
+translate into real rotation error at exactly the moments that matter
+most. SLERP gives the mathematically correct interpolated attitude
+between samples instead of snapping to whichever one happens to be
+closer. Not yet verified against run_01.ulg - same real-log
+availability limitation as every fix in this file's history.
 """
 
 from __future__ import annotations
+
+import math
 
 import numpy as np
 import pandas as pd
@@ -83,36 +107,83 @@ from src.interfaces import GnssSample, ImuSample
 _NS_TO_S = 1e-9
 _DEFAULT_ATTITUDE_MATCH_TOLERANCE_NS = 20_000_000  # 20ms; attitude publishes ~250Hz (~4ms nominal spacing)
 _QUATERNION_COLUMNS = ["timestamp_ns", "qw", "qx", "qy", "qz"]
+_SLERP_LINEAR_THRESHOLD = 0.9995  # dot product above which slerp falls back to lerp+normalize
 
 
-def _match_quaternion(
+def _slerp(q0: np.ndarray, q1: np.ndarray, frac: float) -> np.ndarray:
+    """Spherical linear interpolation between two unit quaternions
+    (w,x,y,z arrays), frac in [0, 1]. Takes the shorter of the two
+    paths between q0/q1 (a quaternion and its negation represent the
+    same rotation). Falls back to linear interpolation + renormalize
+    when the quaternions are nearly identical, avoiding a
+    division-by-near-zero in the general formula.
+    """
+    dot = float(np.dot(q0, q1))
+    if dot < 0.0:
+        q1 = -q1
+        dot = -dot
+    dot = min(dot, 1.0)
+
+    if dot > _SLERP_LINEAR_THRESHOLD:
+        result = q0 + frac * (q1 - q0)
+        return result / np.linalg.norm(result)
+
+    theta_0 = math.acos(dot)
+    theta = theta_0 * frac
+    q_perp = q1 - q0 * dot
+    q_perp = q_perp / np.linalg.norm(q_perp)
+    return q0 * math.cos(theta) + q_perp * math.sin(theta)
+
+
+def _interpolate_quaternion(
     timestamps_ns: list[int],
     attitude_df: pd.DataFrame,
     tolerance_ns: int = _DEFAULT_ATTITUDE_MATCH_TOLERANCE_NS,
 ) -> np.ndarray:
-    """Nearest-in-time match of each IMU timestamp to attitude_df's
-    quaternion (qw, qx, qy, qz).
+    """SLERP-interpolate attitude_df's quaternion (qw, qx, qy, qz) onto
+    each IMU timestamp, using the two bracketing attitude samples
+    rather than snapping to whichever one is nearest.
 
     attitude_df must have the columns in _QUATERNION_COLUMNS
     (src.px4_adapter.load_attitude_quaternion_df). Order-independent -
-    handles unsorted input. Returns an (N, 4) array; timestamps with
-    nothing in attitude_df within tolerance_ns come back as NaN rows,
-    same convention pandas.merge_asof uses.
+    handles unsorted input. Falls back to the single nearest sample
+    when the IMU timestamp is outside the attitude stream's range (no
+    right or no left bracket). A timestamp is dropped (NaN row, same
+    convention as pandas.merge_asof) when either bracket - or the
+    single nearest sample at the range's edge - is farther than
+    tolerance_ns away, rather than interpolating across (or matching
+    across) a real gap in the attitude stream.
     """
-    order = np.argsort(timestamps_ns)
-    sorted_ts = np.asarray(timestamps_ns, dtype=np.int64)[order]
+    att_ts_sorted_order = np.argsort(attitude_df["timestamp_ns"].to_numpy())
+    att_ts = attitude_df["timestamp_ns"].to_numpy()[att_ts_sorted_order]
+    att_q = attitude_df[["qw", "qx", "qy", "qz"]].to_numpy()[att_ts_sorted_order]
+    n_att = len(att_ts)
 
-    merged = pd.merge_asof(
-        pd.DataFrame({"timestamp_ns": sorted_ts}),
-        attitude_df[_QUATERNION_COLUMNS].sort_values("timestamp_ns"),
-        on="timestamp_ns",
-        direction="nearest",
-        tolerance=tolerance_ns,
-    )
+    timestamps_ns = np.asarray(timestamps_ns, dtype=np.int64)
+    right_idx = np.searchsorted(att_ts, timestamps_ns, side="left")
 
-    quaternion = np.empty((len(timestamps_ns), 4), dtype=float)
-    quaternion[order] = merged[["qw", "qx", "qy", "qz"]].to_numpy()
-    return quaternion
+    result = np.full((len(timestamps_ns), 4), np.nan, dtype=float)
+    for i, (t, ridx) in enumerate(zip(timestamps_ns, right_idx)):
+        if ridx < n_att and att_ts[ridx] == t:
+            result[i] = att_q[ridx]
+            continue
+        if ridx <= 0:
+            if n_att > 0 and (att_ts[0] - t) <= tolerance_ns:
+                result[i] = att_q[0]
+            continue
+        if ridx >= n_att:
+            if (t - att_ts[-1]) <= tolerance_ns:
+                result[i] = att_q[-1]
+            continue
+
+        left_ts, right_ts = att_ts[ridx - 1], att_ts[ridx]
+        if (t - left_ts) > tolerance_ns or (right_ts - t) > tolerance_ns:
+            continue  # a real gap on at least one side - don't interpolate across it
+
+        frac = (t - left_ts) / (right_ts - left_ts)
+        result[i] = _slerp(att_q[ridx - 1], att_q[ridx], frac)
+
+    return result
 
 
 def _rotate_body_to_ned_horizontal(
@@ -158,13 +229,15 @@ def convert_imu_samples(
     attitude_df (src.px4_adapter.load_attitude_quaternion_df's output),
     if given, rotates each sample's body-frame accel
     [forward, right, down] into the NED world frame [north, east] using
-    the nearest-in-time quaternion - required for real PX4 flights with
-    any roll/pitch/yaw, since ekf.py assumes accel is already
-    world-frame. No gravity compensation is applied (see this module's
-    docstring - deliberately staged). Samples with no attitude match
-    within tolerance are dropped (same "don't feed the estimator a
-    guess" reasoning as the valid=False filter above) rather than
-    passed through unrotated.
+    the SLERP-interpolated quaternion at that exact timestamp (not just
+    the nearest attitude sample - see _interpolate_quaternion) -
+    required for real PX4 flights with any roll/pitch/yaw, since
+    ekf.py assumes accel is already world-frame. No gravity
+    compensation is applied (see this module's docstring - ruled out by
+    construction, not just deferred). Samples with no attitude
+    coverage within tolerance are dropped (same "don't feed the
+    estimator a guess" reasoning as the valid=False filter above)
+    rather than passed through unrotated.
 
     attitude_df=None keeps the old body==world passthrough (down is
     ignored entirely in this path) - only valid when attitude is known
@@ -186,7 +259,7 @@ def convert_imu_samples(
                 "attitude_df=None only when body==world is actually a "
                 "safe assumption (e.g. synthetic data that never rotates)."
             )
-        quaternion = _match_quaternion([s.timestamp_ns for s in valid_samples], attitude_df)
+        quaternion = _interpolate_quaternion([s.timestamp_ns for s in valid_samples], attitude_df)
 
     measurements = []
     for i, s in enumerate(valid_samples):

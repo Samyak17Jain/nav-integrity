@@ -264,6 +264,65 @@ Other remaining-gap candidates not yet ruled out: the 2D linear-KF
 model's structural simplicity vs. PX4's full EKF2, and the still-open
 2.3% GNSS/IMU timestamp-matching gap noted earlier in this file.
 
+## Update (2026-08-25, revised direction): gravity compensation ruled out by construction
+
+Before implementing gravity compensation, the team re-derived what it
+would actually change: NED's down axis is *defined* as the local
+vertical, so the gravity vector expressed in NED has zero north/east
+component (`g_NED = [0, 0, +9.81]`). The standard nav equation is
+`a_world = R·f_body + g_world` — since `g_world`'s horizontal
+components are exactly zero, adding or subtracting gravity, whether
+before rotating (in body frame) or after (in NED), **cannot change the
+north/east output**, only the down component. `_rotate_body_to_ned_horizontal()`
+doesn't even compute or return a down component — the 2D EKF never
+reads it. Given the rotation is now exact (full quaternion, not an
+Euler approximation), gravity compensation is mathematically
+guaranteed to be a no-op on this pipeline's `ax`/`ay` output.
+**Decision: do not implement gravity compensation.** This only becomes
+relevant once the model is genuinely 3D and something downstream
+consumes the vertical axis — Person N's territory, not this file's.
+
+**Revised next direction: attitude/IMU timestamp matching staleness,
+and correlation of disagreement with angular rate** (not just angle
+magnitude). `src/px4_conversion.py`'s attitude matching previously
+snapped to the single *nearest* attitude sample (~4ms nominal spacing,
+20ms tolerance) — during the fast-rotation segments of `run_01.ulg`
+(full yaw range, pitch to ~87°), a few ms of staleness could mean real
+rotation error exactly when it matters most.
+
+**Implemented (Person D):**
+- `src/px4_conversion.py`: `_match_quaternion()` (nearest-sample)
+  replaced with `_interpolate_quaternion()` — SLERP (spherical linear
+  interpolation) between the two bracketing attitude samples, giving
+  the mathematically correct interpolated attitude instead of
+  snapping to whichever sample happens to be closer. Falls back to the
+  single nearest sample at the edges of the attitude stream's range;
+  drops a timestamp (rather than guessing) if either bracket is
+  farther than tolerance — same "don't feed the estimator a guess"
+  policy as before.
+- `scripts/correlate_disagreement_with_attitude.py`: new
+  `compute_angular_rate_df()` — angular rate (rad/s, any axis, via
+  quaternion geodesic angle between consecutive attitude samples
+  divided by dt) — plus `corr(disagreement, angular_rate)` printed
+  alongside the existing roll/pitch/yaw correlations. Tests the
+  staleness theory directly: if disagreement tracks rotation *speed*
+  (not just angle), that's evidence for a timing-related contributor.
+- Unit tests: SLERP correctness (endpoints, midpoint of a known
+  rotation, shortest-path handling across the quaternion-negation
+  hemisphere), interpolation vs. edge-fallback vs. drop-on-gap
+  behavior, and angular-rate computation against a hand-computed known
+  rate. Full suite: 126 passed/1 skipped, ruff clean.
+
+**Not yet done**: rerunning `scripts/correlate_disagreement_with_attitude.py run_01.ulg`
+(now reading the SLERP-based rotation's output) and
+`scripts/compare_against_px4.py run_01.ulg` to see whether
+interpolation moves the RMSE past 627.27cm, and whether disagreement
+correlates with angular rate — no real `.ulg` file in this
+environment. If this doesn't explain the remaining gap either, the
+next candidates are the 2D linear-KF model's structural simplicity
+vs. PX4's full EKF2, and the still-open 2.3% GNSS/IMU timestamp-
+matching gap noted earlier in this file.
+
 ## Related findings surfaced during this work
 
 - `load_local_position_df()`'s `require_valid=True` default previously

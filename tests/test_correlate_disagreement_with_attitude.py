@@ -38,10 +38,6 @@ class _FakeULog:
         self.data_list = data_list
 
 
-def _quat_from_yaw(yaw_rad):
-    return (math.cos(yaw_rad / 2), 0.0, 0.0, math.sin(yaw_rad / 2))
-
-
 def _make_attitude_dataset(timestamps_us, yaws_rad, roll_rad=0.0, pitch_rad=0.0):
     cr, sr = math.cos(roll_rad / 2), math.sin(roll_rad / 2)
     cp, sp = math.cos(pitch_rad / 2), math.sin(pitch_rad / 2)
@@ -86,6 +82,47 @@ def test_attach_attitude_drops_unmatched_rows():
     merged = correlate.attach_attitude(disagreement_df, ulog, t0_ns=1_000_000 * 1000)
 
     assert len(merged) == 1
+
+
+def test_compute_angular_rate_df_matches_known_constant_rate():
+    """Yaw sweeping 0 -> 90deg over 20ms is a constant 90deg/0.02s = 4500deg/s
+    (deliberately fast, to keep the numbers easy to check by hand)."""
+    ulog = _FakeULog([_make_attitude_dataset([1_000_000, 1_020_000], [0.0, math.pi / 2])])
+
+    df = correlate.compute_angular_rate_df(ulog, t0_ns=1_000_000 * 1000)
+
+    assert len(df) == 1
+    assert df["angular_rate_radps"].iloc[0] == pytest.approx((math.pi / 2) / 0.02, rel=1e-6)
+    assert df["t"].iloc[0] == pytest.approx(0.01, abs=1e-9)  # interval midpoint
+
+
+def test_compute_angular_rate_df_zero_when_attitude_constant():
+    ulog = _FakeULog([_make_attitude_dataset([1_000_000, 1_020_000, 1_040_000], [0.3, 0.3, 0.3])])
+
+    df = correlate.compute_angular_rate_df(ulog, t0_ns=1_000_000 * 1000)
+
+    # float noise in the dot-product/arccos chain can leave a tiny
+    # nonzero residual even for bit-identical quaternions - abs=1e-4
+    # comfortably absorbs that while still meaningfully checking "near zero".
+    assert (df["angular_rate_radps"] < 1e-4).all()
+
+
+def test_compute_angular_rate_df_empty_with_fewer_than_two_samples():
+    ulog = _FakeULog([_make_attitude_dataset([1_000_000], [0.0])])
+
+    df = correlate.compute_angular_rate_df(ulog, t0_ns=1_000_000 * 1000)
+
+    assert df.empty
+    assert list(df.columns) == ["t", "angular_rate_radps"]
+
+
+def test_attach_angular_rate_merges_onto_disagreement_frame():
+    ulog = _FakeULog([_make_attitude_dataset([1_000_000, 1_020_000], [0.0, math.pi / 2])])
+    merged = pd.DataFrame({"t": [0.01], "disagreement_m": [1.5]})
+
+    result = correlate.attach_angular_rate(merged, ulog, t0_ns=1_000_000 * 1000)
+
+    assert result["angular_rate_radps"].iloc[0] == pytest.approx((math.pi / 2) / 0.02, rel=1e-6)
 
 
 def test_yaw_cross_check_reports_zero_diff_when_matching(capsys):
