@@ -129,24 +129,33 @@ contract and the future hardware boundary from real software requirements.
       was (merged, tests actually executed, two real report bugs
       caught in the process). H should push the actual code so it can
       be verified and merged the same way.
-- [ ] Companion-computer requirements documented — not directly
-      addressed by the two documents H provided this round (spec +
-      validation report cover the monitor's behavior and verification,
-      not companion-MCU requirements specifically). `docs/embedded_deployment_constraints.md`
-      (Week3) touches companion-MCU involvement but isn't a dedicated
-      requirements doc. Left unchecked pending H's confirmation of
-      whether that Week3 doc already covers this or a separate
-      Week4 doc is still coming.
+- [ ] Companion-computer requirements documented — still not a
+      dedicated doc. H's revised spec (`docs/timestamp_stream_health_monitor_spec.md`
+      §5.2/§24) now explicitly lists MCU-vs-FPGA, physical bus, and
+      deployment platform as **deliberately deferred with reasoning**
+      (correctly tied to a not-yet-made companion-computer choice),
+      which is more rigorous than an omission — but it's still not
+      itself a companion-computer requirements doc. Left unchecked;
+      `docs/embedded_deployment_constraints.md` (Week3) remains the
+      closest existing doc.
 - [x] Final output: chip/co-processor concept backed by measured rates + one candidate hardware block (only if the software case supports it) —
-      `docs/timestamp_stream_health_monitor_spec.md`: full behavioural
-      spec for the Timestamp & Stream-Health Monitor (the candidate
-      block selected back in Week2's `hw_sw_partition_v0.md`) —
-      monitored streams, thresholds derived from Week3 measurements,
-      state machine (INIT/NOMINAL/DEGRADED/FAULT), fault counters,
-      conceptual I/O, and a verification strategy. Explicitly scoped
-      as an observer only (§14): no sensor fusion, no EKF/actuator
-      involvement, no flight-control authority — matches this
-      project's whole-month scope freeze.
+      `docs/timestamp_stream_health_monitor_spec.md` (revised,
+      decision-resolved iteration) + new `docs/timestamp_monitor_px4_mapping.md`:
+      full behavioural spec and PX4 field mapping for the Timestamp &
+      Stream-Health Monitor (the candidate block selected back in
+      Week2's `hw_sw_partition_v0.md`) — uORB (not MAVLink) as the
+      input boundary with reasoning, raw-µs-before-ns-conversion input
+      decision, primary-vs-secondary timestamp semantics, thresholds
+      derived from Week3 measurements and explicitly runtime-
+      configurable, 32-bit saturating counters (no longer TBD), O(1)
+      buffering (no FIFO needed), register-map concept, and an
+      explicit **freeze decision (§26): "Week4 behavioural/software
+      scope is ready to freeze,"** with the one remaining pre-RTL item
+      named (second independent real-log validation). Explicitly
+      scoped as an observer only (§5.2/§20): no sensor fusion, no
+      EKF/actuator involvement, no flight-control authority — matches
+      this project's whole-month scope freeze. Same code-verification
+      caveat as before (see the Week4 report item above) still applies.
 
 ---
 
