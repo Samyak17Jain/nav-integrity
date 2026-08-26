@@ -1,4 +1,9 @@
-# Roadmap
+# Roadmap — Month 1 (complete)
+
+**This month's sprint is done — see `ROADMAP_MONTH2.md` for the current
+phase.** Kept here as the historical record; every other doc in this
+repo that cites a commit hash or specific finding is citing this file's
+history, so it isn't being rewritten or archived elsewhere.
 
 One-month sprint. Goal: a software-only navigation-integrity observer for
 PX4/ArduPilot, benchmarked against simple thresholds and PX4 status, with
