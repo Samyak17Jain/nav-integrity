@@ -135,9 +135,27 @@ contract and the future hardware boundary from real software requirements.
       deployment platform as **deliberately deferred with reasoning**
       (correctly tied to a not-yet-made companion-computer choice),
       which is more rigorous than an omission — but it's still not
-      itself a companion-computer requirements doc. Left unchecked;
-      `docs/embedded_deployment_constraints.md` (Week3) remains the
-      closest existing doc.
+      itself a companion-computer requirements doc. `docs/embedded_deployment_constraints.md`
+      was updated to a Week4 version, restating the same thresholds/
+      scope-freeze/deferred-platform reasoning in constraints form —
+      still not a dedicated requirements doc, still deliberately TBD
+      on MCU/FPGA/bus/clock. Left unchecked.
+- [ ] Hardware decision-confirmation request answered by the team —
+      H sent `docs/hardware_decisions_h_week4.md`, nine explicit
+      Freeze/Defer/Need-more-evidence questions (threshold-freeze
+      timing, `timestamp_sample` handling, `vehicle_attitude`
+      inclusion, physical uORB bridge, register-map freeze, platform,
+      bus/protocol, final boundary confirmation, pre-RTL gaps). D
+      added recommended responses in the same doc (mostly Defer,
+      consistent with the customer track having zero signal to
+      platform-decide against) — **but these are D's recommendations
+      only, not sign-off from H/N/A.** Flags four concrete pre-RTL
+      gaps: H's code/tests/CSVs still aren't in the repo (unverified
+      the way A's branch was verified), `timestamp_sample` field
+      placement per topic is still unconfirmed, the §12 timestamp-vs-Δt
+      integration contract is still open, and the Week3
+      `vehicle_gps_position`-vs-`sensor_gps` question also determines
+      this block's actual input topic.
 - [x] Final output: chip/co-processor concept backed by measured rates + one candidate hardware block (only if the software case supports it) —
       `docs/timestamp_stream_health_monitor_spec.md` (revised,
       decision-resolved iteration) + new `docs/timestamp_monitor_px4_mapping.md`:

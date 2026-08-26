@@ -1,60 +1,153 @@
-# Embedded Deployment Constraints — Person H Week 3
+# Embedded Deployment Constraints — Person H Week 4
 
 ## 1. Purpose
 
-Define the initial constraints for a future timestamp/stream-integrity
-monitor without prematurely selecting an MCU, FPGA, PCB, or bus.
+Define the current constraints for the future Timestamp + Stream Health Monitor based on the measured PX4/SITL evidence and the Week 4 behavioural verification.
+
+The document intentionally does not prematurely select an MCU, FPGA, PCB, or physical bus.
+
+The current hardware concept is a software-verified behavioural design. Direct physical uORB-to-hardware integration has not yet been implemented.
 
 ## 2. Candidate function
 
-The candidate hardware block is a:
+The selected hardware block is:
 
 **Timestamp + Stream Health Monitor**
 
 Primary responsibilities:
 
 - maintain per-stream timing expectations
-- capture timestamps
+- capture source timestamps
 - calculate inter-arrival Δt
 - detect large gaps
-- detect duplicate/non-increasing timestamps
-- detect out-of-order data where observable
+- detect duplicate timestamps
+- detect out-of-order timestamps
 - detect stale GNSS
 - maintain fault/anomaly counters
-- expose compact health flags/status
+- expose compact health flags
+- expose an aggregate health state
 
-## 3. Measured timing requirements
+The block is a timing/stream-integrity observer. It does not implement a second navigation estimator, sensor fusion, actuator control, or mission-level failsafe decisions.
 
-The current SITL log establishes different stream cadences:
+## 3. Input boundary and monitored streams
 
-| Stream | Nominal/observed interval |
-|---|---:|
-| IMU | 4 ms |
-| Attitude | 4 ms |
-| EKF timestamps | 4 ms |
-| Local position | 8 ms |
-| Estimator publication | 8 ms observed |
-| Vehicle GPS | 32 ms |
-| Raw GNSS sensor stream | ~1 s |
+### 3.1 Logical input boundary
 
-Therefore:
+The intended internal PX4 input boundary is:
 
-**The monitor requires per-stream configuration.**
+**PX4 uORB**
 
-A single timing threshold cannot be applied to all streams.
+MAVLink is not the intended monitor input because its telemetry rate can be lower than PX4 internal publication rates. MAVLink may be used later for reporting monitor status to a GCS.
 
-## 4. Timestamp resolution
+### 3.2 Primary v0 streams
 
-Microsecond timestamps are present in PX4 ULog data.
+| Stream | PX4 topic | Primary field | Native unit | Measured median interval | Approx. rate |
+|---|---|---|---|---:|---:|
+| IMU | `sensor_combined` | `timestamp` | µs | 4,000 µs | 249.6 Hz |
+| GNSS | `vehicle_gps_position` | `timestamp` | µs | 32,000 µs | 30.3 Hz |
 
-A future monitor should therefore preserve timestamp information at
-microsecond-scale resolution, or document an equivalent resolution that
-is sufficient for the selected timing thresholds.
+These values come from the Week 3 timestamp-derived measurements, not from nominal sample-count assumptions.
 
-This is a requirement for timing observability, not a final clock/MCU
-selection.
+### 3.3 Extension stream
 
-## 5. Timestamp semantics
+`vehicle_attitude.timestamp` is a justified future extension because a duplicate-timestamp issue was observed on that stream during this sprint.
+
+It is not part of the current v0 automated replay or Golden Model verification.
+
+## 4. Timing requirements and thresholds
+
+The monitor requires per-stream configuration. A single timing threshold must not be applied to all streams.
+
+### 4.1 IMU
+
+Measured median interval:
+
+```text
+4,000 µs
+```
+
+v0 gap rule:
+
+```text
+IMU gap when Δt > 8,000 µs
+```
+
+Configuration:
+
+```text
+imu_gap_limit_us = 8000
+```
+
+Observed in the real replay:
+
+```text
+IMU gaps = 18
+```
+
+### 4.2 GNSS
+
+Measured median interval:
+
+```text
+32,000 µs
+```
+
+v0 gap rule:
+
+```text
+GNSS gap when Δt > 64,000 µs
+```
+
+Configuration:
+
+```text
+gnss_gap_limit_us = 64000
+```
+
+Observed in the real replay:
+
+```text
+GNSS gaps = 1
+```
+
+### 4.3 GNSS stale
+
+v0 stale rule:
+
+```text
+GNSS stale when
+current_time - last_accepted_gnss_timestamp > 96,000 µs
+```
+
+Configuration:
+
+```text
+gnss_stale_limit_us = 96000
+```
+
+Observed in the chronological real-log replay:
+
+```text
+GNSS stale events = 1
+```
+
+### 4.4 Threshold status
+
+The 8 ms / 64 ms / 96 ms values are evidence-backed v0 thresholds derived from one real PX4/SITL log.
+
+They are runtime-configurable and should be validated against at least one additional independent real log before being treated as final RTL requirements.
+
+## 5. Timestamp resolution
+
+PX4 timestamps in the selected data are represented in microseconds.
+
+The hardware monitor should therefore preserve source timestamp information at microsecond resolution or provide an explicitly equivalent resolution sufficient for the selected thresholds.
+
+The monitor's primary timing arithmetic is performed in microseconds.
+
+This is a timing-observability requirement, not a final clock/MCU selection.
+
+## 6. Timestamp semantics
 
 Where a source provides both:
 
@@ -63,11 +156,34 @@ Where a source provides both:
 
 the implementation must preserve their distinction.
 
-The monitor must not silently replace sample time with publication time.
+### Primary v0 signal
 
-## 6. GNSS health
+`timestamp` is the primary field for:
 
-The measured GNSS stream provides useful health information:
+- ordering
+- duplicate detection
+- out-of-order detection
+- inter-arrival Δt
+- gap detection
+- GNSS staleness
+
+### Secondary signal
+
+`timestamp_sample` is a secondary/future latency signal.
+
+The difference:
+
+```text
+timestamp - timestamp_sample
+```
+
+may be exposed or retained for future latency analysis, but no separate latency threshold logic is frozen in v0.
+
+The exact availability/placement of `timestamp_sample` for each selected PX4 topic must be confirmed from the recorded message/CSV field list before hardware implementation.
+
+## 7. GNSS health
+
+GNSS receiver health fields may include:
 
 - fix type
 - satellite count
@@ -77,11 +193,13 @@ The measured GNSS stream provides useful health information:
 - spoofing state
 - velocity validity
 
-The future monitor should consume only the GNSS health indicators that
-the team decides are necessary. It should not reimplement the GNSS
-receiver.
+These fields are outside the current v0 timing-monitor logic.
 
-## 7. Estimator integrity
+The monitor does not reimplement the GNSS receiver or statistical GNSS integrity logic.
+
+If GNSS/EKF health is moved to hardware later, it should be treated as a separately justified hardware block.
+
+## 8. Estimator integrity
 
 The PX4 logs expose:
 
@@ -92,74 +210,213 @@ The PX4 logs expose:
 - GNSS estimator checks
 - GNSS estimator aid-source information
 
-The hardware should not duplicate the EKF unless explicitly required.
+The current hardware block does not duplicate the EKF or the software NIS/CUSUM integrity detector.
 
-A more appropriate boundary is likely:
+The selected boundary remains:
 
-PX4 estimator → integrity indicators → hardware stream-health logic.
+```text
+PX4 sensor/uORB timing
+        ↓
+Timestamp + Stream Health Monitor
+        ↓
+compact timing/integrity status
+        ↓
+PX4/software response logic
+```
 
-## 8. Event counters
+Hardware does not make final navigation or failsafe decisions.
 
-Candidate counters:
+## 9. Event counters
 
-- timestamp gap counter
-- duplicate timestamp counter
-- out-of-order counter
-- stale-stream counter
-- GNSS invalid counter
-- GNSS spoof/jamming indication counter
-- estimator fault/status counter
+The v0 hardware counters are:
 
-Exact counter widths and thresholds are TBD.
+- `imu_gap_count`
+- `gnss_gap_count`
+- `gnss_stale_count`
+- `duplicate_count`
+- `out_of_order_count`
 
-## 9. Interface constraints
+Counter width:
 
-Before hardware implementation, the team must decide:
+```text
+32-bit unsigned
+```
 
-- input transport
-- whether data arrives directly from PX4/uORB-side software
-- whether a companion MCU is involved
-- timestamp source
-- internal frame convention
-- unit convention
-- fault/health output format
-- reset behavior
-- overflow behavior
+Counters are saturating and do not wrap in the v0 concept.
 
-## 10. Resource sizing
+Other candidate counters such as GNSS spoof/jamming or estimator-fault counters are outside the current timing-only hardware block.
 
-Do not claim a final CPU/FPGA requirement from this Week 3 log alone.
+## 10. Interface constraints
 
-The measured highest nominal stream rate is approximately 250 Hz, but
-the final resource budget must include:
+The current decisions are:
 
-- number of streams monitored
+| Item | Decision |
+|---|---|
+| Logical input transport | PX4 uORB boundary |
+| Primary timestamp unit | µs |
+| Primary timestamp | `timestamp` |
+| Secondary timestamp | `timestamp_sample` as future latency signal |
+| Streams in verified v0 | IMU + GNSS |
+| Attitude stream | Future extension |
+| Output format | flags + aggregate state + counters |
+| Reset | Required and software-visible |
+| Overflow behaviour | Saturating counters |
+| Physical bus/protocol | TBD |
+| MCU vs FPGA | TBD |
+| Physical uORB-to-hardware mechanism | TBD |
+
+The physical transport, companion-computer architecture, and target platform remain intentionally open.
+
+## 11. Resource sizing
+
+Do not claim a final CPU/FPGA requirement from the current log alone.
+
+The highest measured nominal v0 stream rate is approximately 250 Hz.
+
+The core v0 algorithm requires O(1) state and does not require a FIFO.
+
+Minimum persistent state includes:
+
+- previous accepted timestamp per monitored stream
+- stream initialization state
+- last accepted GNSS timestamp
+- event flags
+- aggregate state
+- event counters
+- configurable thresholds
+
+No historical trend buffer is required by the core timing algorithm.
+
+Final resource sizing must still account for:
+
+- number of streams eventually monitored
+- timestamp width
 - timestamp processing
 - health logic
-- buffering
 - interface overhead
-- worst-case burst behavior
-- future firmware/vehicle configurations
+- worst-case event bursts
+- future stream additions
+- selected deployment platform
 
-## 11. Integration constraint
+## 12. Integration constraint
 
 The team currently has a fixed-Δt estimator path.
 
 Person H should not independently change the estimator contract.
 
-If measured timestamps demonstrate variable Δt, the team should decide
-whether the future interface carries:
+The future monitor provides timestamp-health information; it does not silently modify the estimator's data contract.
 
-1. timestamp only,
-2. measured Δt,
-3. both timestamp and Δt.
+The integration decision remains with the shared software/estimator contract.
 
-That decision belongs in the shared integration contract.
+Potential future interface choices include:
 
-## 12. Hardware boundary recommendation
+1. timestamp only
+2. measured Δt
+3. both timestamp and Δt
 
-For Week 3, keep the hardware block at the level of:
+For the current hardware concept, the monitor internally calculates Δt from timestamps and reports timing-health results.
+
+## 13. Hardware boundary recommendation
+
+Keep the hardware block at the level of:
 
 **timestamp + stream health + compact integrity/status outputs**
 
-rather than attempting to implement a second navigation estimator.
+rather than implementing a second navigation estimator.
+
+Current v0 boundary:
+
+```text
+PX4 uORB
+    ↓
+Timestamp + Stream Health Monitor
+    ↓
+flags + health state + counters
+    ↓
+PX4 software
+    ↓
+optional MAVLink/GCS reporting
+```
+
+## 14. Verification status
+
+Python Golden Model:
+
+```text
+src/integrity_observer/timestamp_health_monitor.py
+```
+
+Automated tests:
+
+```text
+tests/test_timestamp_health_monitor.py
+```
+
+Result:
+
+```text
+13 passed
+```
+
+Real chronological replay:
+
+```text
+IMU samples       = 66,247
+GNSS samples      = 8,041
+
+IMU gaps          = 18
+GNSS gaps         = 1
+GNSS stale        = 1
+Duplicates        = 0
+Out-of-order      = 0
+
+Final state       = NOMINAL
+```
+
+This confirms the timing-monitor behaviour against the current PX4/SITL log.
+
+## 15. Remaining deployment decisions
+
+The following remain deliberately deferred:
+
+- second independent real-log validation of thresholds
+- exact `timestamp_sample` field availability/placement
+- inclusion and verification of `vehicle_attitude.timestamp`
+- MCU vs FPGA
+- target hardware clock frequency
+- physical bus/protocol
+- exact physical uORB-to-hardware bridge
+- final register packing/address map
+
+These should be resolved only when the corresponding integration/platform evidence is available.
+
+## 16. Scope freeze
+
+The current hardware scope is:
+
+**Timestamp + Stream Health Monitor only.**
+
+Out of scope for this block:
+
+- EKF implementation
+- NIS/CUSUM GNSS/EKF integrity logic
+- sensor-data modification
+- actuator control
+- mission-level failsafe
+- PCB design
+- ASIC implementation
+- premature FPGA/MCU selection
+
+The purpose of the hardware block is independent timing/integrity observation while keeping system-level response in software.
+
+---
+
+**Integration note (Person D, 2026-08-26):** this is the Week 4 update of the Week 3
+version of this document (`27bccd5`). Content is consistent with, and largely restates
+in constraints-oriented form, the decision-resolved `docs/timestamp_stream_health_monitor_spec.md`
+(`f2d005f`) — same thresholds, same scope freeze, same deferred-platform reasoning. As with
+that spec, the referenced implementation (`src/integrity_observer/timestamp_health_monitor.py`),
+test file, and sample datasets are **not present in this repository or any branch** — this
+remains a specification document, not independently verified code. See
+`docs/hardware_decisions_h_week4.md` for the accompanying decision-confirmation request and
+D's recommended responses.
