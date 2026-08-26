@@ -69,9 +69,10 @@ list, it goes in `later-ideas.md`, not into code.
       `docs/px4_comparison.md`'s final Update section. Full suite: 128
       passed/1 skipped, ruff clean. **Answer: yes, confidence tracks
       actual error once you separate normal flight from this one
-      extreme-maneuver segment - worth a team call on whether that
-      maneuver is realistic enough to keep chasing, or accept as a
-      documented scope boundary.**
+      extreme-maneuver segment.** **Team decision (2026-08-26)**:
+      accepted as a documented scope boundary (`docs/px4_comparison.md`),
+      not chased further — see Person N's Week4 section below, where
+      this also unblocks freezing estimator parameters.
 - [x] What does our system show that PX4 status doesn't? —
       `docs/px4_status_differentiation.md` (2026-08-26): three real,
       already-measured differentiators — faster detection (250Hz vs
@@ -298,12 +299,11 @@ it, don't just extend it. Nobody else touches this file's math.
       script so this breakdown is reproducible on any log. Full suite:
       128 passed/1 skipped, ruff clean. See `docs/px4_comparison.md`'s
       final Update section for full detail.
-      **Open team decision, not an engineering task**: is that
-      maneuver representative of real customer flights (worth further
-      estimator investment) or an edge-case stress test (document as a
-      known scope boundary and move on)? Either way, this no longer
-      blocks "freeze estimator parameters" on unresolved investigation
-      - it's a scope call for N/the team now.
+      **Team decision (2026-08-26)**: the violent maneuver is treated
+      as outside the 2D EKF's operational envelope, not a defect —
+      documented as a known scope boundary in `docs/px4_comparison.md`
+      rather than kept open as an unresolved investigation. This
+      unblocks and reinforces "freeze estimator parameters" below.
 - [x] Upgrade to proper 3D state representation (attitude) if not already done
       — implemented 2026-08-25 as `src/ekf_3d.py` (`EKF3D`), a NEW
       module, not an in-place rewrite of `src/ekf.py` (kept
@@ -323,6 +323,14 @@ it, don't just extend it. Nobody else touches this file's math.
       `docs/estimator_design.md` §9 for exactly why and what that
       would need; this is estimator math only, reviewed and decided on
       by the team before any pipeline integration.
+      **Team decision (2026-08-26, reinforced by the topic-mapping
+      resolution above)**: keep `EKF3D` a standalone prototype for v0.
+      Now that the 2D pipeline and hardware field mapping are unified
+      on one GNSS topic, wiring EKF3D into the real pipeline would mean
+      reopening those mappings to add 3-axis gyro, barometer, and
+      magnetometer inputs — real integration work, not something the
+      violent-maneuver gap (see the Week4 investigation item above)
+      forces on its own. Deferred, not ruled out.
 - [x] Add barometer only after GNSS/IMU is stable — GNSS/IMU stability
       confirmed this sprint (`docs/px4_comparison.md`'s resolution).
       `EKF3D.update_baro()`: direct altitude measurement (altitude =
@@ -336,10 +344,12 @@ it, don't just extend it. Nobody else touches this file's math.
       compensation math specifically (roll/pitch used, yaw deliberately
       excluded to avoid circularity) — this is exactly where a real
       sign bug was caught and fixed during testing.
-- [ ] Freeze estimator parameters — no more tuning after this. Left
-      open deliberately: this is the team's decision to make, not
-      something to declare unilaterally — see the Week4 decision gate
-      above.
+- [x] Freeze estimator parameters — **team decision (2026-08-26): frozen
+      for v0.** No more tuning. Configuration considered solid,
+      reinforced by the `vehicle_gps_position`/`sensor_gps` resolution
+      (one less open variable feeding the pipeline) and by documenting
+      the violent-maneuver gap as an operational envelope limitation
+      rather than an unresolved defect — see `docs/px4_comparison.md`.
 - [ ] Present estimator in the customer demo — left open; presentation
       prep, not something meaningfully "implemented" ahead of the
       team's decision on scope/direction.
