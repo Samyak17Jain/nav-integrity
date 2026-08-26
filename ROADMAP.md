@@ -90,7 +90,14 @@ contract and the future hardware boundary from real software requirements.
 - [x] `docs/coordinate_frames.md`
 - [x] `docs/timestamp_contract.md`
 - [x] `docs/data_rate_budget.md` (coordinate with Person D, who has a first pass) — updated `6d7ecf3` with full measured healthy-scenario rates: IMU 50Hz/GNSS 5Hz confirmed, storage/binary-payload sizing, provisional 110 tx/s throughput requirement. PX4 SITL validation still marked pending (correctly, since no real PX4 data exists yet).
-- [ ] Study estimator inputs/outputs with Person N
+- [x] Study estimator inputs/outputs with Person N — never a dedicated
+      Week1 doc, but happened informally and repeatedly in practice:
+      H's Week3 PX4 topic/field mapping and rate measurements directly
+      fed N's estimator work, N's `docs/px4_raw_vs_fused.md` independently
+      cross-checked D's/H's measured-topic findings, and the whole Week4
+      17x-disagreement investigation was a running H/N/D exchange over
+      estimator inputs (rotation, timestamp semantics, attitude field
+      issues). Confirmed 2026-08-26, checking off retroactively.
 - [x] ~~BLOCKER: resolve ENU-vs-NED conflict~~ — resolved, team decided
       NED (x=north, y=east), `src/data_io.py`/`metrics.py` updated to match
       `coordinate_frames.md`. Clear for Person N to build the real EKF.
