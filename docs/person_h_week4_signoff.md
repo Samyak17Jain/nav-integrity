@@ -85,14 +85,18 @@ This sign-off does **not** freeze final RTL requirements or deployment hardware 
 **Integration note (Person D, 2026-08-26):** unlike the prior bundle's
 sign-off doc (`docs/hardware_decision_signoff.md`, kept as-is for the
 record), this one has its fields genuinely populated rather than left
-as a blank template — treating this as the real sign-off. One caveat
-worth flagging rather than hiding: this document signs off in part on
+as a blank template — treating this as the real sign-off.
+
+A caveat was flagged here initially: this document signs off in part on
 "second-log gap validation" (§Evidence, "Second independent log"), and
-`docs/second_log_validation.md` — the record for that claim — confirms
-its source is `run_01.ulg`, the same log used everywhere else in this
-project, not a genuinely second flight. The sign-off's other contents
-(scope, thresholds, streams, first-log evidence, timestamp-field audit)
-aren't affected by this and stand on their own. See
-`docs/second_log_validation.md`'s integration note for the full
-correction — the "second independent real-log validation" pre-RTL item
-is reopened, not closed by this sign-off.
+`docs/second_log_validation.md` as originally received showed its
+source as `run_01.ulg` — not a genuinely second flight. **Update
+(2026-08-26): resolved.** The user separately supplied the actual raw
+`.ulg` behind H's *first*-log evidence in this same document
+(`16_11_38.ulg`), which D independently verified from raw data via
+`scripts/validate_ulog_thresholds.py` — exact match to the numbers
+here. Combined with `run_01.ulg` (a genuinely different, extensively-
+scrutinized flight elsewhere in this project), two-flight threshold
+coverage is now real, not just labeled. See
+`docs/second_log_validation.md`'s 2026-08-26 update for the full
+picture. This sign-off's evidence basis stands.

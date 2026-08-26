@@ -163,7 +163,7 @@ contract and the future hardware boundary from real software requirements.
       sizing, production part numbers). Closes the gap `docs/timestamp_stream_health_monitor_spec.md`
       and `docs/embedded_deployment_constraints.md` both correctly
       deferred but never delivered themselves.
-- [ ] Hardware decision-confirmation request answered by the team —
+- [x] Hardware decision-confirmation request answered by the team —
       H sent `docs/hardware_decisions_h_week4.md`, nine explicit
       Freeze/Defer/Need-more-evidence questions (threshold-freeze
       timing, `timestamp_sample` handling, `vehicle_attitude`
@@ -206,24 +206,28 @@ contract and the future hardware boundary from real software requirements.
       similarly **explicit future scope**, not needed now. Neither is
       being chased further this sprint.
       **Correction (2026-08-26): second-log independence was NOT
-      actually confirmed — reopening.** The previous entry here closed
-      this item on a verbal assurance ("H is very sure it's independent,
-      ~4 minutes"). H's own follow-up bundle's `docs/second_log_validation.md`
-      states outright: `Source: run_01.ulg` — the same flight log used
-      throughout this entire project, not a second flight. The sample-
-      count coincidence that originally raised the concern was correct.
-      **"Second independent real-log validation" pre-RTL item:
-      reopened, not satisfied.** A genuinely different ULog is still
-      needed. See `docs/second_log_validation.md`'s integration note
-      for the full record.
+      actually confirmed — reopened, then resolved with real evidence.**
+      The previous entry here closed this item on a verbal assurance
+      ("H is very sure it's independent, ~4 minutes"). H's own follow-up
+      bundle's `docs/second_log_validation.md` stated outright:
+      `Source: run_01.ulg` — the same flight log used throughout this
+      entire project, not a second flight. Reopened on that basis.
+      **Then resolved for real**: the user supplied the actual raw
+      `.ulg` behind H's *original* Week4 replay directly (`16_11_38.ulg`,
+      265.4s — clearly a different flight from `run_01.ulg`'s ~108s). D
+      ran the checks independently from raw data
+      (`scripts/validate_ulog_thresholds.py`, no pre-converted CSVs, no
+      trust in reported numbers): exact match to `docs/week4_report_H.md`'s
+      figures. Combined with `run_01.ulg` (a genuinely different flight,
+      extensively scrutinized elsewhere in this project), two-flight
+      threshold coverage is real. **"Second independent real-log
+      validation": closed** — see `docs/second_log_validation.md`'s
+      2026-08-26 update for the full record.
       **Sign-off: closed (2026-08-26).** `docs/person_h_week4_signoff.md`
       (H's second bundle) has its fields genuinely populated, unlike
-      the earlier blank template — treated as the real sign-off. One
-      caveat carried over, not hidden: it signs off in part on the same
-      "second-log gap validation" that turned out not to be independent;
-      everything else it signs off on (scope, thresholds, streams,
-      first-log evidence, timestamp-field audit) stands independently
-      of that one issue.
+      the earlier blank template — treated as the real sign-off. Its
+      one flagged caveat (signing off on the flawed second-log claim)
+      is resolved by the above.
       **`timestamp_sample` field placement: closed.** `docs/timestamp_sample_audit.md`
       confirms per-topic presence from real CSV data (`sensor_combined`
       has no `timestamp_sample`; `vehicle_gps_position` and
@@ -240,9 +244,9 @@ contract and the future hardware boundary from real software requirements.
       two assertions — see the note in `rtl/tb_timestamp_health_monitor_v0.sv`.
       Not simulator-confirmed either way; still explicit future scope
       per the prior scope call, not blocking v0.
-      **What's left on H's side**: a genuinely independent second log.
-      Everything else this round either closed or was already
-      descoped as future work.
+      **What's left on H's side**: nothing blocking. The genuinely
+      independent second log is now real, and everything else was
+      already closed or explicitly descoped as future work.
 - [x] Final output: chip/co-processor concept backed by measured rates + one candidate hardware block (only if the software case supports it) —
       `docs/timestamp_stream_health_monitor_spec.md` (revised,
       decision-resolved iteration) + new `docs/timestamp_monitor_px4_mapping.md`:
