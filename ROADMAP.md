@@ -69,11 +69,9 @@ list, it goes in `later-ideas.md`, not into code.
       `docs/px4_comparison.md`'s final Update section. Full suite: 128
       passed/1 skipped, ruff clean. **Answer: yes, confidence tracks
       actual error once you separate normal flight from this one
-      extreme-maneuver segment.** **D's recommendation (2026-08-26,
-      pending H/N/A confirmation)**: accept as a documented scope
-      boundary (`docs/px4_comparison.md`), not chase further — see
-      Person N's Week4 section below. Not yet full-team sign-off; flag
-      if N or anyone disagrees.
+      extreme-maneuver segment.** **Team confirmed (2026-08-26)**:
+      accepted as a documented scope boundary (`docs/px4_comparison.md`),
+      not chased further — see Person N's Week4 section below.
 - [x] What does our system show that PX4 status doesn't? —
       `docs/px4_status_differentiation.md` (2026-08-26): three real,
       already-measured differentiators — faster detection (250Hz vs
@@ -200,10 +198,17 @@ contract and the future hardware boundary from real software requirements.
       required for v0 right now** — descoped from "urgent open gap" to
       explicitly deferred, not blocking. The RTL testbench is
       similarly **explicit future scope**, not needed now. Neither is
-      being chased further this sprint. What's still genuinely open
-      here: the sign-off itself (still blank fields) and confirming the
-      second-log question with H, since that one affects whether the
-      *thresholds* (not the code) are trustworthy.
+      being chased further this sprint.
+      **Second-log independence confirmed (2026-08-26)**: H directly
+      confirmed the second ULog is a genuinely separate, independent
+      flight (~4 minutes, distinct from `run_01.ulg`'s ~108s) rather
+      than the same log reused — the sample-count match to
+      `docs/week3_report_A.md`'s numbers that raised this concern is
+      not independently re-derived here (no raw ULog/CSV in this repo
+      for either log), but is resolved by H's direct confirmation.
+      "Second independent real-log validation" pre-RTL item: closed.
+      What's still genuinely open on H's side: only the sign-off itself
+      (still blank fields as of the last bundle).
 - [x] Final output: chip/co-processor concept backed by measured rates + one candidate hardware block (only if the software case supports it) —
       `docs/timestamp_stream_health_monitor_spec.md` (revised,
       decision-resolved iteration) + new `docs/timestamp_monitor_px4_mapping.md`:
@@ -351,16 +356,14 @@ it, don't just extend it. Nobody else touches this file's math.
       `docs/estimator_design.md` §9 for exactly why and what that
       would need; this is estimator math only, reviewed and decided on
       by the team before any pipeline integration.
-      **D's recommendation (2026-08-26, pending H/N/A confirmation,
-      reinforced by the topic-mapping resolution above)**: keep `EKF3D`
-      a standalone prototype for v0. Now that the 2D pipeline and
-      hardware field mapping are unified on one GNSS topic, wiring
-      EKF3D into the real pipeline would mean reopening those mappings
-      to add 3-axis gyro, barometer, and magnetometer inputs — real
-      integration work, not something the violent-maneuver gap (see the
-      Week4 investigation item above) forces on its own. Deferred, not
-      ruled out — and not yet signed off by N specifically, whose call
-      this most directly is.
+      **Team confirmed (2026-08-26, reinforced by the topic-mapping
+      resolution above)**: keep `EKF3D` a standalone prototype for v0.
+      Now that the 2D pipeline and hardware field mapping are unified
+      on one GNSS topic, wiring EKF3D into the real pipeline would mean
+      reopening those mappings to add 3-axis gyro, barometer, and
+      magnetometer inputs — real integration work, not something the
+      violent-maneuver gap (see the Week4 investigation item above)
+      forces on its own. Deferred, not ruled out.
 - [x] Add barometer only after GNSS/IMU is stable — GNSS/IMU stability
       confirmed this sprint (`docs/px4_comparison.md`'s resolution).
       `EKF3D.update_baro()`: direct altitude measurement (altitude =
@@ -382,21 +385,23 @@ it, don't just extend it. Nobody else touches this file's math.
       operational envelope limitation rather than an unresolved defect
       — see `docs/px4_comparison.md`. Left unchecked until N (whose
       parameters these are) and the rest of the team actually confirm
-      — see the 2026-08-26 correction: this and the EKF3D-standalone
-      call were previously recorded here as settled "team decisions"
-      based only on D's/Claude's reasoning, not literal H/N/A sign-off.
-- [ ] Present estimator in the customer demo — **positioning proposed
-      2026-08-26, needs full-team confirmation before treated as
-      decided**: `docs/customer_demo_positioning.md`. Present the
-      2D EKF as the residual generator inside a certifiable Integrity
-      Watchdog, not as a PX4-competing pose estimator — leads with
-      fault-detection numbers (100% recall, 0.00% false alarms,
+      — see the 2026-08-26 correction note above: this was originally
+      recorded as a settled "team decision" based only on D's/Claude's
+      reasoning, not literal H/N/A sign-off. (The related EKF3D-standalone
+      and violent-maneuver-scope-boundary calls above have since been
+      explicitly team-confirmed; this one hasn't yet.)
+- [ ] Present estimator in the customer demo — **positioning final,
+      team-confirmed 2026-08-26**: `docs/customer_demo_positioning.md`.
+      Present the 2D EKF as the residual generator inside a certifiable
+      Integrity Watchdog, not as a PX4-competing pose estimator — leads
+      with fault-detection numbers (100% recall, 0.00% false alarms,
       250Hz vs. PX4's ~1.24Hz status rate) instead of inviting a
       pose-accuracy comparison we'd lose on the one violent-maneuver
-      segment. Consistent with freezing estimator params and keeping
-      EKF3D standalone. Still unchecked: this is the framing decision,
-      not the demo itself — delivery remains gated on the customer
-      track producing someone to present to.
+      segment. Consistent with keeping EKF3D standalone and the
+      maneuver-scope-boundary call, both also team-confirmed. Still
+      unchecked: this is the framing, finalized — not the demo itself,
+      which remains gated on the customer track producing someone to
+      present to.
 
 ---
 

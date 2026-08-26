@@ -375,20 +375,17 @@ gained `rmse_by_angular_rate_threshold()`, printed as part of `main()`'s
 output, so this breakdown is reproducible on any log without a one-off
 script. Unit tested. Full suite: 128 passed/1 skipped, ruff clean.
 
-## D's recommendation (2026-08-26, pending full-team confirmation): documented operational envelope limitation
+## Team decision (2026-08-26, team-confirmed): documented operational envelope limitation
 
-**Correction (2026-08-26):** this section originally read "Team
-decision" and described the call below as resolved. It wasn't a
-full-team decision — it was D's (and Claude's) reasoning, not
-literal H/A/H sign-off, and N in particular owns the estimator this
-most directly affects. Recording it here as a recommendation pending
-that confirmation, not a settled decision.
+**History**: this section briefly read "Team decision" based only on
+D's/Claude's reasoning, was corrected to "pending confirmation" the
+same day, and has now been explicitly confirmed by the team — recorded
+here as settled.
 
 The open scope call above — is the ~30s violent-maneuver window
 representative of real customer flights, or an edge-case stress test —
-has a proposed answer, not yet confirmed by the team: **treat it as
-outside the 2D EKF's operational envelope, not as a defect to keep
-chasing.**
+is resolved: **the team is treating it as outside the 2D EKF's
+operational envelope, not as a defect to keep chasing.**
 
 Stated explicitly as a limitation: this project's 2D linear EKF is not
 expected to track extreme multi-axis attitude excursions (roll/pitch
@@ -400,20 +397,20 @@ matches PX4's own error floor (50.13cm) almost exactly. The gap is a
 scope boundary of a 2D linear filter facing 3D dynamics, not a bug in
 `px4_conversion.py` or `ekf.py`.
 
-This recommendation is consistent with, and reinforces, two related
-calls proposed the same day (also pending confirmation, not settled):
+This decision is consistent with two related calls proposed the same
+day:
 
 - **Freeze the 2D EKF's parameters for v0** — no further tuning chases
   this gap; the filter is considered solid for its stated operational
-  envelope. See `ROADMAP.md`'s Person N Week4 section.
+  envelope. **Still D's recommendation only, not yet team-confirmed**
+  — see `ROADMAP.md`'s Person N Week4 section.
 - **Keep `EKF3D` (`src/ekf_3d.py`) a standalone, unwired prototype for
   v0** — extending coverage into this maneuver regime is exactly what a
   3D estimator is for, but wiring it into the real pipeline now would
   mean reopening the topic/field mappings just unified this sprint
   (`docs/px4_topic_mapping.md` §4) to add 3-axis gyro, barometer, and
   magnetometer inputs. That's real, separate integration work, not a
-  fix to this investigation — deferred as a future decision, not
-  something this maneuver gap forces.
+  fix to this investigation. **Team-confirmed 2026-08-26.**
 
 ## Related findings surfaced during this work
 

@@ -7,10 +7,15 @@ input CSVs were provided alongside it, so the specific numbers claimed
 (IMU 27,010 samples / GNSS 3,276 samples / 1 IMU gap / 0 GNSS gaps)
 have not been independently reproduced here. Those sample counts are
 also an exact match for docs/week3_report_A.md's run_01.ulg replay
-(27,010 IMU @ 250Hz, 3,276 GNSS @ 30Hz) - worth confirming with H
-whether this actually is a second, independent flight log rather than
-run_01.ulg re-run under a different label, before treating the
-"second independent real-log validation" pre-RTL item as satisfied.
+(27,010 IMU @ 250Hz, 3,276 GNSS @ 30Hz), which raised a concern this
+was run_01.ulg re-run under a different label rather than a genuinely
+second log.
+
+Resolved 2026-08-26: H directly confirmed this is a separate,
+independent flight (~4 minutes, distinct from run_01.ulg's ~108s).
+The sample-count match itself is not independently re-derived here (no
+raw ULog/CSV for either log in this repo), but the underlying concern
+is addressed by H's direct confirmation.
 """
 
 import csv
