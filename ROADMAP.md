@@ -72,7 +72,19 @@ list, it goes in `later-ideas.md`, not into code.
       extreme-maneuver segment - worth a team call on whether that
       maneuver is realistic enough to keep chasing, or accept as a
       documented scope boundary.**
-- [ ] What does our system show that PX4 status doesn't?
+- [x] What does our system show that PX4 status doesn't? —
+      `docs/px4_status_differentiation.md` (2026-08-26): three real,
+      already-measured differentiators — faster detection (250Hz vs
+      PX4's measured ~1.24Hz `estimator_status_flags`, >99% agreement
+      once converged), sub-threshold/accumulating anomalies CUSUM and
+      stream-health timing catch that a single-shot status flag can't
+      (bias drift at 7.2s, timing faults at 0.24-0.40s), and an
+      architecturally independent observer that doesn't rely on the
+      EKF to report its own divergence. Explicitly does NOT claim any
+      flight-termination/actuator/failsafe-triggering capability - an
+      earlier draft proposed that framing and it was dropped as
+      contradicting this project's own repeated scope freeze (no
+      actuator control, no mission-level failsafe decisions).
 - [ ] Does any customer care?
 - [ ] Will anyone provide real logs or platform access?
 - [ ] Next measurable technical milestone defined
