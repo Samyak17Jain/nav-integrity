@@ -149,17 +149,15 @@ contract and the future hardware boundary from real software requirements.
       was (merged, tests actually executed, two real report bugs
       caught in the process). H should push the actual code so it can
       be verified and merged the same way.
-- [ ] Companion-computer requirements documented — still not a
-      dedicated doc. H's revised spec (`docs/timestamp_stream_health_monitor_spec.md`
-      §5.2/§24) now explicitly lists MCU-vs-FPGA, physical bus, and
-      deployment platform as **deliberately deferred with reasoning**
-      (correctly tied to a not-yet-made companion-computer choice),
-      which is more rigorous than an omission — but it's still not
-      itself a companion-computer requirements doc. `docs/embedded_deployment_constraints.md`
-      was updated to a Week4 version, restating the same thresholds/
-      scope-freeze/deferred-platform reasoning in constraints form —
-      still not a dedicated requirements doc, still deliberately TBD
-      on MCU/FPGA/bus/clock. Left unchecked.
+- [x] Companion-computer requirements documented — `docs/companion_computer_requirements.md`
+      (2026-08-26, H's Week4 completion bundle). Genuine dedicated
+      requirements doc at last: functional requirements, hardware/
+      software boundary, interface/timing/processing/memory/reliability/
+      deployment-selection requirements, and an explicit deferred-decisions
+      list (MCU vs FPGA, exact platform/board, bus/protocol, RAM/power
+      sizing, production part numbers). Closes the gap `docs/timestamp_stream_health_monitor_spec.md`
+      and `docs/embedded_deployment_constraints.md` both correctly
+      deferred but never delivered themselves.
 - [ ] Hardware decision-confirmation request answered by the team —
       H sent `docs/hardware_decisions_h_week4.md`, nine explicit
       Freeze/Defer/Need-more-evidence questions (threshold-freeze
@@ -176,6 +174,27 @@ contract and the future hardware boundary from real software requirements.
       timestamp-vs-Δt integration contract is still open. (A fourth,
       `vehicle_gps_position`-vs-`sensor_gps`, is now resolved — see the
       Week3 item above — so this hardware block's input topic is settled.)
+      **Update (2026-08-26): H's completion bundle received, still not
+      an actual sign-off.** `docs/hardware_decision_signoff.md`'s Name/
+      Date/commit-reference/Signature fields are all blank in the file
+      as delivered — the bundle's own intro text described it as
+      "FINAL / SIGNED OFF," which the file itself doesn't support (it
+      literally ends "READY FOR SIGN-OFF"). None of the three flagged
+      pre-RTL gaps are actually closed either: the code/tests still
+      aren't in the repo (bundle's `sim/test_timestamp_health_monitor.py`
+      is a comments-only checklist, not executable tests — moved to
+      `rtl/verification_checklist.md`), `timestamp_sample` field
+      placement is still unconfirmed (the audit script arrived but no
+      CSVs to run it against), and a **new concern**: the bundle's
+      claimed "second independent ULog" reports IMU=27,010/GNSS=3,276
+      samples — an exact match to `docs/week3_report_A.md`'s existing
+      `run_01.ulg` replay numbers, not obviously a second, independent
+      log. Needs confirming with H before the second-log-validation
+      pre-RTL item can be considered satisfied. Also received: a
+      conceptual RTL module (`rtl/timestamp_health_monitor.sv`) with no
+      testbench or simulation evidence — arrived ahead of the sequence
+      the team's own docs had agreed to (RTL after the pre-RTL gaps
+      close, not before).
 - [x] Final output: chip/co-processor concept backed by measured rates + one candidate hardware block (only if the software case supports it) —
       `docs/timestamp_stream_health_monitor_spec.md` (revised,
       decision-resolved iteration) + new `docs/timestamp_monitor_px4_mapping.md`:
