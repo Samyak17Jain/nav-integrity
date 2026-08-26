@@ -350,9 +350,17 @@ it, don't just extend it. Nobody else touches this file's math.
       (one less open variable feeding the pipeline) and by documenting
       the violent-maneuver gap as an operational envelope limitation
       rather than an unresolved defect — see `docs/px4_comparison.md`.
-- [ ] Present estimator in the customer demo — left open; presentation
-      prep, not something meaningfully "implemented" ahead of the
-      team's decision on scope/direction.
+- [ ] Present estimator in the customer demo — **positioning decided
+      2026-08-26**: `docs/customer_demo_positioning.md`. Present the
+      2D EKF as the residual generator inside a certifiable Integrity
+      Watchdog, not as a PX4-competing pose estimator — leads with
+      fault-detection numbers (100% recall, 0.00% false alarms,
+      250Hz vs. PX4's ~1.24Hz status rate) instead of inviting a
+      pose-accuracy comparison we'd lose on the one violent-maneuver
+      segment. Consistent with freezing estimator params and keeping
+      EKF3D standalone. Still unchecked: this is the framing decision,
+      not the demo itself — delivery remains gated on the customer
+      track producing someone to present to.
 
 ---
 
