@@ -115,7 +115,7 @@ contract and the future hardware boundary from real software requirements.
 - [x] Identify high-rate deterministic operations (timestamping, FIFO, innovation calc, thresholding, state machine) — covered in the partition doc's function inventory (§7/§8.2), and now a full dedicated doc: `docs/high_rate_deterministic_operations.md` (`60cc46e`), per-operation hardware-suitability breakdown confirming Timestamp and Stream-Health Monitor as the first candidate
 
 ### Week 3
-- [x] Map PX4 ULog fields to future hardware inputs — `docs/px4_topic_mapping.md` (`27bccd5`), full per-topic candidate-field mapping across `sensor_combined`, `sensor_gps`, `vehicle_gps_position`, `vehicle_attitude`, `vehicle_local_position`, `estimator_innovations`/`_variances`/`_test_ratios`, `estimator_aid_src_gnss_*`, `estimator_status`, `estimator_gps_status`. All names marked explicitly as candidates, not final. **Flags a real open issue inline (§4): D's `px4_adapter.py` uses `vehicle_gps_position` for the actual pipeline, but H's doc treats `sensor_gps` as the real receiver stream and says the two need comparing before either is frozen — unresolved, needs a team decision.**
+- [x] Map PX4 ULog fields to future hardware inputs — `docs/px4_topic_mapping.md` (`27bccd5`), full per-topic candidate-field mapping across `sensor_combined`, `sensor_gps`, `vehicle_gps_position`, `vehicle_attitude`, `vehicle_local_position`, `estimator_innovations`/`_variances`/`_test_ratios`, `estimator_aid_src_gnss_*`, `estimator_status`, `estimator_gps_status`. All names marked explicitly as candidates, not final. **Resolved 2026-08-26**: `vehicle_gps_position` is the canonical GNSS topic — it's what `px4_adapter.py` already used for the real pipeline, and `px4_measured_topics.md` §5 confirms from real data it carries every field the hardware mapping needs. `src/integrity_observer/px4_mapping.py` (previously on `sensor_gps`) updated to match; see `docs/px4_topic_mapping.md` §4.
 - [x] Measure real message rates from SITL — same doc: IMU/`sensor_combined` ~250Hz, `sensor_gps` ~1.008Hz, `vehicle_gps_position` ~31.25Hz, `vehicle_attitude` ~250Hz, `vehicle_local_position` ~125Hz, `estimator_innovations` ~125Hz. Independently corroborates D's/N's earlier measured-rate findings.
 - [x] Identify data unavailable through plain MAVLink — `docs/mavlink_gap_analysis.md` (`27bccd5`), careful and well-reasoned: correctly avoids overclaiming "MAVLink can't do this," instead documents specifically which estimator-aid/innovation fields weren't observed as individual MAVLink messages in QGroundControl vs the richer ULog data, and separately flags that QGC-observed MAVLink rates are notably lower than internal PX4 rates (e.g. `ATTITUDE` ~53.7Hz vs `vehicle_attitude` ULog ~250Hz) — a stream-health monitor must not use MAVLink-observed rates as ground truth for internal PX4 timing.
 - [x] `docs/future_integrity_coprocessor.md` (only if justified by real data — do not speculate ahead of measurements) — merged `27bccd5`, built on the above two docs' real measurements rather than ahead of them.
@@ -156,13 +156,13 @@ contract and the future hardware boundary from real software requirements.
       added recommended responses in the same doc (mostly Defer,
       consistent with the customer track having zero signal to
       platform-decide against) — **but these are D's recommendations
-      only, not sign-off from H/N/A.** Flags four concrete pre-RTL
-      gaps: H's code/tests/CSVs still aren't in the repo (unverified
-      the way A's branch was verified), `timestamp_sample` field
-      placement per topic is still unconfirmed, the §12 timestamp-vs-Δt
-      integration contract is still open, and the Week3
-      `vehicle_gps_position`-vs-`sensor_gps` question also determines
-      this block's actual input topic.
+      only, not sign-off from H/N/A.** Flagged three remaining concrete
+      pre-RTL gaps: H's code/tests/CSVs still aren't in the repo
+      (unverified the way A's branch was verified), `timestamp_sample`
+      field placement per topic is still unconfirmed, and the §12
+      timestamp-vs-Δt integration contract is still open. (A fourth,
+      `vehicle_gps_position`-vs-`sensor_gps`, is now resolved — see the
+      Week3 item above — so this hardware block's input topic is settled.)
 - [x] Final output: chip/co-processor concept backed by measured rates + one candidate hardware block (only if the software case supports it) —
       `docs/timestamp_stream_health_monitor_spec.md` (revised,
       decision-resolved iteration) + new `docs/timestamp_monitor_px4_mapping.md`:

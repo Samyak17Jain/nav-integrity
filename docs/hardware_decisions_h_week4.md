@@ -149,7 +149,7 @@ nothing platform-dependent should be forced early just because it's the next ite
    outside this block. Nothing in the rest of Week 4's work conflicts with this
    boundary.
 
-9. **Additional items before RTL** — four concrete gaps, not covered above:
+9. **Additional items before RTL** — three concrete gaps, not covered above:
    - **The actual code still isn't in the repo.** `timestamp_health_monitor.py`,
      its test file, and the sample CSVs have never been pushed — only spec/report
      text. Unlike Person A's branch (merged, independently rerun, two real bugs
@@ -163,7 +163,8 @@ nothing platform-dependent should be forced early just because it's the next ite
    - **The integration-contract question (§12) is still open**: timestamp-only vs.
      measured-Δt vs. both, as seen by the shared estimator side. Worth closing
      before RTL locks the output interface shape.
-   - **`vehicle_gps_position` vs `sensor_gps` (Week 3, still unresolved)** — this
-     monitor's v0 GNSS input is literally `vehicle_gps_position`; if the team ever
-     revisits that topic choice, it changes this block's input, not just the
-     estimator's.
+
+   (`vehicle_gps_position` vs `sensor_gps` was the fourth gap as of the original
+   Week3 flag — **resolved 2026-08-26**: `vehicle_gps_position` is canonical
+   project-wide, matching what this monitor's v0 already used. See
+   `docs/px4_topic_mapping.md` §4.)

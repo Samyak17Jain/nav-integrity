@@ -8,7 +8,7 @@ from src.integrity_observer.px4_mapping import (
 
 
 class TestPX4Mapping(unittest.TestCase):
-    def test_sensor_gps_mapping(self):
+    def test_vehicle_gps_position_mapping(self):
         row = {
             "timestamp": 1000000,
             "fix_type": 3,
@@ -22,7 +22,7 @@ class TestPX4Mapping(unittest.TestCase):
             "vel_ned_valid": 1,
         }
 
-        out = map_fields("sensor_gps", row)
+        out = map_fields("vehicle_gps_position", row)
 
         self.assertEqual(out["gnss_timestamp_us"], 1000000)
         self.assertEqual(out["gnss_fix_type"], 3)

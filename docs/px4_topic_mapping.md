@@ -74,15 +74,20 @@ This topic is kept separate from `sensor_gps`.
 
 Measured cadence: ~31.25 Hz.
 
-The exact fields selected for the shared interface should be frozen after
-the team compares this topic against `sensor_gps`. Do not silently treat
-`vehicle_gps_position` as the raw receiver stream.
-
-**Note (added when integrating this document into the repo): D's shipped
-`src/px4_adapter.py` currently uses `vehicle_gps_position` as
-`GNSS_TOPIC` for the actual estimator pipeline - i.e. the comparison this
-section calls for hasn't happened yet, and the pipeline's choice
-predates this doc. Flagged to the team; not resolved here.**
+**Resolved (Person D, 2026-08-26): `vehicle_gps_position` is the project's
+canonical GNSS topic.** `src/px4_adapter.py` already used it for the real
+estimator pipeline, and `docs/px4_measured_topics.md` §5 confirms from
+real log data that it carries every field the hardware-mapping layer
+needs (`hdop`, `vdop`, `fix_type`, `satellites_used`, `jamming_state`,
+`spoofing_state`, `authentication_state`, `vel_ned_valid`, `eph`, `epv`)
+- it is not a stripped-down "fused" stream missing receiver-health
+fields, contrary to what this section originally implied. `sensor_gps`
+remains a real, separately measured topic (§3 above, ~1.008 Hz vs.
+`vehicle_gps_position`'s ~31.25 Hz) but is not used anywhere in this
+codebase going forward. `src/integrity_observer/px4_mapping.py`'s
+`FIELD_MAP` updated to match (previously `sensor_gps`, now
+`vehicle_gps_position`), closing the one place code and pipeline
+disagreed.
 
 ---
 

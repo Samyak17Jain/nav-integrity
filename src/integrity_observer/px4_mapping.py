@@ -5,6 +5,13 @@ This is intentionally a small, dependency-free mapping layer for Week 3.
 It does not implement an EKF or navigation algorithm.
 
 Final internal field names and frame conventions remain team/TBD items.
+
+GNSS fields are sourced from `vehicle_gps_position`, not `sensor_gps`
+(resolved 2026-08-26 - see docs/px4_topic_mapping.md §4): this is the
+topic src/px4_adapter.py already uses for the real estimator pipeline,
+and docs/px4_measured_topics.md §5 confirms from real log data that it
+carries every field this mapping needs (hdop, vdop, fix_type,
+satellites_used, jamming_state, spoofing_state, vel_ned_valid).
 """
 
 from dataclasses import dataclass
@@ -41,32 +48,32 @@ FIELD_MAP = (
         "imu_accel_clip",
         "flag",
     ),
-    FieldSpec("sensor_gps", "timestamp", "gnss_timestamp_us", "us"),
-    FieldSpec("sensor_gps", "fix_type", "gnss_fix_type", "enum"),
+    FieldSpec("vehicle_gps_position", "timestamp", "gnss_timestamp_us", "us"),
+    FieldSpec("vehicle_gps_position", "fix_type", "gnss_fix_type", "enum"),
     FieldSpec(
-        "sensor_gps",
+        "vehicle_gps_position",
         "satellites_used",
         "gnss_satellites",
         "count",
     ),
-    FieldSpec("sensor_gps", "hdop", "gnss_hdop", "unitless"),
-    FieldSpec("sensor_gps", "vdop", "gnss_vdop", "unitless"),
-    FieldSpec("sensor_gps", "eph", "gnss_eph_m", "m"),
-    FieldSpec("sensor_gps", "epv", "gnss_epv_m", "m"),
+    FieldSpec("vehicle_gps_position", "hdop", "gnss_hdop", "unitless"),
+    FieldSpec("vehicle_gps_position", "vdop", "gnss_vdop", "unitless"),
+    FieldSpec("vehicle_gps_position", "eph", "gnss_eph_m", "m"),
+    FieldSpec("vehicle_gps_position", "epv", "gnss_epv_m", "m"),
     FieldSpec(
-        "sensor_gps",
+        "vehicle_gps_position",
         "jamming_state",
         "gnss_jamming_state",
         "enum",
     ),
     FieldSpec(
-        "sensor_gps",
+        "vehicle_gps_position",
         "spoofing_state",
         "gnss_spoofing_state",
         "enum",
     ),
     FieldSpec(
-        "sensor_gps",
+        "vehicle_gps_position",
         "vel_ned_valid",
         "gnss_vel_ned_valid",
         "bool",
