@@ -402,8 +402,8 @@ day:
 
 - **Freeze the 2D EKF's parameters for v0** — no further tuning chases
   this gap; the filter is considered solid for its stated operational
-  envelope. **Still D's recommendation only, not yet team-confirmed**
-  — see `ROADMAP.md`'s Person N Week4 section.
+  envelope. **Team-confirmed 2026-08-26** — see `ROADMAP.md`'s Person N
+  Week4 section.
 - **Keep `EKF3D` (`src/ekf_3d.py`) a standalone, unwired prototype for
   v0** — extending coverage into this maneuver regime is exactly what a
   3D estimator is for, but wiring it into the real pipeline now would

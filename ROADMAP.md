@@ -415,19 +415,17 @@ it, don't just extend it. Nobody else touches this file's math.
       compensation math specifically (roll/pitch used, yaw deliberately
       excluded to avoid circularity) — this is exactly where a real
       sign bug was caught and fixed during testing.
-- [ ] Freeze estimator parameters — **D's recommendation (2026-08-26):
-      freeze for v0**, not yet a full-team decision. Configuration
-      considered solid, reinforced by the `vehicle_gps_position`/
-      `sensor_gps` resolution (one less open variable feeding the
-      pipeline) and by documenting the violent-maneuver gap as an
-      operational envelope limitation rather than an unresolved defect
-      — see `docs/px4_comparison.md`. Left unchecked until N (whose
-      parameters these are) and the rest of the team actually confirm
-      — see the 2026-08-26 correction note above: this was originally
-      recorded as a settled "team decision" based only on D's/Claude's
-      reasoning, not literal H/N/A sign-off. (The related EKF3D-standalone
-      and violent-maneuver-scope-boundary calls above have since been
-      explicitly team-confirmed; this one hasn't yet.)
+- [x] Freeze estimator parameters — **Team confirmed (2026-08-26): the
+      team adopted D's recommendation and froze the 2D EKF's parameters
+      for v0.** No more tuning. Configuration considered solid,
+      reinforced by the `vehicle_gps_position`/`sensor_gps` resolution
+      (one less open variable feeding the pipeline) and by documenting
+      the violent-maneuver gap as an operational envelope limitation
+      rather than an unresolved defect — see `docs/px4_comparison.md`.
+      With this, every 2026-08-26 estimator-scope call (freeze
+      parameters, keep EKF3D standalone, violent-maneuver scope
+      boundary, demo positioning) is now explicitly team-confirmed, not
+      just D's/Claude's reasoning.
 - [ ] Present estimator in the customer demo — **positioning final,
       team-confirmed 2026-08-26**: `docs/customer_demo_positioning.md`.
       Present the 2D EKF as the residual generator inside a certifiable
@@ -577,6 +575,12 @@ if it beats that baseline.
 ---
 
 ## Customer track (team-wide, needs an explicit owner)
+
+**Owner assigned 2026-08-26: D and N, starting outreach 2026-08-27.**
+This track has had zero recorded conversations across the whole sprint
+— the technical foundation (EKF frozen, EKF3D scoped, H's hardware work
+closed out) is otherwise in good shape, so this is now the actual
+bottleneck. Update the counts below as conversations happen.
 
 - [ ] Week 1: 2+ conversations
 - [ ] Week 2: 4+ additional (running total ~6)

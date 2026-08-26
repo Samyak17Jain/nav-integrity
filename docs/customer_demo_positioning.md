@@ -46,12 +46,12 @@ extreme maneuvers, and we've already documented why —
   matches PX4's own error floor (50.13cm) almost exactly, and that's
   the more representative number if position accuracy comes up at all —
   the watchdog framing just means it shouldn't need to.
-- **Consistent with keeping EKF3D standalone and the maneuver-scope-
-  boundary call** (both team-confirmed 2026-08-26; freezing estimator
-  parameters is still D's recommendation only, not yet confirmed): we're
-  not chasing better pose-tracking accuracy for v0, we're shipping a
-  fault detector that happens to use a 2D filter's innovations as one of
-  its inputs. The positioning matches the engineering scope, not just
+- **Consistent with keeping EKF3D standalone, the maneuver-scope-
+  boundary call, and freezing estimator parameters** (all team-confirmed
+  2026-08-26): we're not chasing better pose-tracking accuracy for v0,
+  we're shipping a fault detector that happens to use a 2D filter's
+  innovations as one of its inputs. The positioning matches the
+  engineering scope, not just
   marketing convenience.
 
 ## What this does not change
