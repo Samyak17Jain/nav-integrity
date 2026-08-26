@@ -31,3 +31,7 @@ implementation (`src/integrity_observer/timestamp_health_monitor.py`)
 and a real, runnable test suite (`tests/test_timestamp_health_monitor.py`)
 have never been pushed to this repository — see
 `docs/hardware_decisions_h_week4.md` item 9.
+
+**Scope call (2026-08-26):** that code/test gap, and a real testbench
+for `timestamp_health_monitor.sv`, are explicitly **not required for
+v0** — deferred as future scope, not chased further this sprint.

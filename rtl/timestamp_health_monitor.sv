@@ -93,3 +93,6 @@ endmodule
 // docs/hardware_decision_signoff.md, whose sign-off fields are blank) -
 // flagging that this arrived ahead of the sequence the team had agreed
 // to, not blocking it from being recorded in the repo.
+//
+// Scope call (2026-08-26): a real testbench for this module is explicit
+// future scope, not required for v0. Not being chased further this sprint.

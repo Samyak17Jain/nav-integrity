@@ -375,12 +375,20 @@ gained `rmse_by_angular_rate_threshold()`, printed as part of `main()`'s
 output, so this breakdown is reproducible on any log without a one-off
 script. Unit tested. Full suite: 128 passed/1 skipped, ruff clean.
 
-## Team decision (2026-08-26): documented operational envelope limitation
+## D's recommendation (2026-08-26, pending full-team confirmation): documented operational envelope limitation
+
+**Correction (2026-08-26):** this section originally read "Team
+decision" and described the call below as resolved. It wasn't a
+full-team decision — it was D's (and Claude's) reasoning, not
+literal H/A/H sign-off, and N in particular owns the estimator this
+most directly affects. Recording it here as a recommendation pending
+that confirmation, not a settled decision.
 
 The open scope call above — is the ~30s violent-maneuver window
 representative of real customer flights, or an edge-case stress test —
-is resolved: **the team is treating it as outside the 2D EKF's
-operational envelope, not as a defect to keep chasing.**
+has a proposed answer, not yet confirmed by the team: **treat it as
+outside the 2D EKF's operational envelope, not as a defect to keep
+chasing.**
 
 Stated explicitly as a limitation: this project's 2D linear EKF is not
 expected to track extreme multi-axis attitude excursions (roll/pitch
@@ -392,8 +400,8 @@ matches PX4's own error floor (50.13cm) almost exactly. The gap is a
 scope boundary of a 2D linear filter facing 3D dynamics, not a bug in
 `px4_conversion.py` or `ekf.py`.
 
-This decision is consistent with, and reinforces, two related calls
-made the same day:
+This recommendation is consistent with, and reinforces, two related
+calls proposed the same day (also pending confirmation, not settled):
 
 - **Freeze the 2D EKF's parameters for v0** — no further tuning chases
   this gap; the filter is considered solid for its stated operational

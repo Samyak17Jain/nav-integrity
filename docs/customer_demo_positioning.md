@@ -1,10 +1,13 @@
 # Customer Demo Positioning: the EKF, Framed Correctly
 
-Resolves the open "present estimator in the customer demo" item
-(`ROADMAP.md`, Person N Week4) by recording the agreed framing, proposed
-by N, reviewed against this project's own measured data.
+Addresses the open "present estimator in the customer demo" item
+(`ROADMAP.md`, Person N Week4) by recording a proposed framing — from N,
+reviewed by D against this project's own measured data. **Not yet
+confirmed by the whole team (2026-08-26 correction: this doc originally
+called it "the agreed framing"; it's a proposal pending H/N/A
+confirmation, not settled.)**
 
-## The decision
+## The proposed framing
 
 **Do not present the 2D EKF as "our navigation estimate" or a
 replacement for PX4's own EKF2.** If it's framed that way, the natural
@@ -45,15 +48,16 @@ extreme maneuvers, and we've already documented why —
   matches PX4's own error floor (50.13cm) almost exactly, and that's
   the more representative number if position accuracy comes up at all —
   the watchdog framing just means it shouldn't need to.
-- **Consistent with the frozen-parameters/standalone-EKF3D decisions**
-  made the same day: we're not chasing better pose-tracking accuracy
+- **Consistent with the frozen-parameters/standalone-EKF3D proposals**
+  made the same day, also pending team confirmation: we're not chasing
+  better pose-tracking accuracy
   for v0, we're shipping a fault detector that happens to use a 2D
   filter's innovations as one of its inputs. The positioning matches
   the engineering scope, not just marketing convenience.
 
 ## What this does not change
 
-This is a presentation-framing decision, not a scope or architecture
+This is a proposed presentation framing, not a scope or architecture
 change. `src/ekf.py` and the frozen `src/integrity_monitor.py` are
 unchanged. It also doesn't resolve the demo itself — actual delivery
 still depends on the customer track producing a design-partner

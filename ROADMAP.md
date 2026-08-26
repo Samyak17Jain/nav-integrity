@@ -69,10 +69,11 @@ list, it goes in `later-ideas.md`, not into code.
       `docs/px4_comparison.md`'s final Update section. Full suite: 128
       passed/1 skipped, ruff clean. **Answer: yes, confidence tracks
       actual error once you separate normal flight from this one
-      extreme-maneuver segment.** **Team decision (2026-08-26)**:
-      accepted as a documented scope boundary (`docs/px4_comparison.md`),
-      not chased further — see Person N's Week4 section below, where
-      this also unblocks freezing estimator parameters.
+      extreme-maneuver segment.** **D's recommendation (2026-08-26,
+      pending H/N/A confirmation)**: accept as a documented scope
+      boundary (`docs/px4_comparison.md`), not chase further — see
+      Person N's Week4 section below. Not yet full-team sign-off; flag
+      if N or anyone disagrees.
 - [x] What does our system show that PX4 status doesn't? —
       `docs/px4_status_differentiation.md` (2026-08-26): three real,
       already-measured differentiators — faster detection (250Hz vs
@@ -195,6 +196,14 @@ contract and the future hardware boundary from real software requirements.
       testbench or simulation evidence — arrived ahead of the sequence
       the team's own docs had agreed to (RTL after the pre-RTL gaps
       close, not before).
+      **Scope call (2026-08-26)**: H's actual code/tests are **not
+      required for v0 right now** — descoped from "urgent open gap" to
+      explicitly deferred, not blocking. The RTL testbench is
+      similarly **explicit future scope**, not needed now. Neither is
+      being chased further this sprint. What's still genuinely open
+      here: the sign-off itself (still blank fields) and confirming the
+      second-log question with H, since that one affects whether the
+      *thresholds* (not the code) are trustworthy.
 - [x] Final output: chip/co-processor concept backed by measured rates + one candidate hardware block (only if the software case supports it) —
       `docs/timestamp_stream_health_monitor_spec.md` (revised,
       decision-resolved iteration) + new `docs/timestamp_monitor_px4_mapping.md`:
@@ -342,14 +351,16 @@ it, don't just extend it. Nobody else touches this file's math.
       `docs/estimator_design.md` §9 for exactly why and what that
       would need; this is estimator math only, reviewed and decided on
       by the team before any pipeline integration.
-      **Team decision (2026-08-26, reinforced by the topic-mapping
-      resolution above)**: keep `EKF3D` a standalone prototype for v0.
-      Now that the 2D pipeline and hardware field mapping are unified
-      on one GNSS topic, wiring EKF3D into the real pipeline would mean
-      reopening those mappings to add 3-axis gyro, barometer, and
-      magnetometer inputs — real integration work, not something the
-      violent-maneuver gap (see the Week4 investigation item above)
-      forces on its own. Deferred, not ruled out.
+      **D's recommendation (2026-08-26, pending H/N/A confirmation,
+      reinforced by the topic-mapping resolution above)**: keep `EKF3D`
+      a standalone prototype for v0. Now that the 2D pipeline and
+      hardware field mapping are unified on one GNSS topic, wiring
+      EKF3D into the real pipeline would mean reopening those mappings
+      to add 3-axis gyro, barometer, and magnetometer inputs — real
+      integration work, not something the violent-maneuver gap (see the
+      Week4 investigation item above) forces on its own. Deferred, not
+      ruled out — and not yet signed off by N specifically, whose call
+      this most directly is.
 - [x] Add barometer only after GNSS/IMU is stable — GNSS/IMU stability
       confirmed this sprint (`docs/px4_comparison.md`'s resolution).
       `EKF3D.update_baro()`: direct altitude measurement (altitude =
@@ -363,14 +374,20 @@ it, don't just extend it. Nobody else touches this file's math.
       compensation math specifically (roll/pitch used, yaw deliberately
       excluded to avoid circularity) — this is exactly where a real
       sign bug was caught and fixed during testing.
-- [x] Freeze estimator parameters — **team decision (2026-08-26): frozen
-      for v0.** No more tuning. Configuration considered solid,
-      reinforced by the `vehicle_gps_position`/`sensor_gps` resolution
-      (one less open variable feeding the pipeline) and by documenting
-      the violent-maneuver gap as an operational envelope limitation
-      rather than an unresolved defect — see `docs/px4_comparison.md`.
-- [ ] Present estimator in the customer demo — **positioning decided
-      2026-08-26**: `docs/customer_demo_positioning.md`. Present the
+- [ ] Freeze estimator parameters — **D's recommendation (2026-08-26):
+      freeze for v0**, not yet a full-team decision. Configuration
+      considered solid, reinforced by the `vehicle_gps_position`/
+      `sensor_gps` resolution (one less open variable feeding the
+      pipeline) and by documenting the violent-maneuver gap as an
+      operational envelope limitation rather than an unresolved defect
+      — see `docs/px4_comparison.md`. Left unchecked until N (whose
+      parameters these are) and the rest of the team actually confirm
+      — see the 2026-08-26 correction: this and the EKF3D-standalone
+      call were previously recorded here as settled "team decisions"
+      based only on D's/Claude's reasoning, not literal H/N/A sign-off.
+- [ ] Present estimator in the customer demo — **positioning proposed
+      2026-08-26, needs full-team confirmation before treated as
+      decided**: `docs/customer_demo_positioning.md`. Present the
       2D EKF as the residual generator inside a certifiable Integrity
       Watchdog, not as a PX4-competing pose estimator — leads with
       fault-detection numbers (100% recall, 0.00% false alarms,
