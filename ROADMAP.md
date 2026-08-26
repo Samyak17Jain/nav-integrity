@@ -16,10 +16,16 @@ list, it goes in `later-ideas.md`, not into code.
 
 ## Week 4 decision gate (applies to everyone)
 
-- [ ] Which faults do we detect?
-- [ ] Which faults do we miss?
-- [ ] Detection delay measured
-- [ ] False-alarm rate measured
+- [x] Which faults do we detect? / Which faults do we miss? / Detection
+      delay measured / False-alarm rate measured — `docs/fault_decision_gate_rollup.md`
+      (2026-08-26, H's Week4 completion bundle, checked against source
+      docs and confirmed accurate): 6/6 fault types detected, 100%
+      synthetic detection, 0% synthetic false alarms, delays 0.20-0.82s
+      for step/timing faults and 7.2s for slow bias drift, and —
+      correctly not rounded to zero — a ~3.61% false-alarm rate on
+      initial convergence against the one real log. Untested:
+      simultaneous/multi-fault combinations outside the registered
+      scenario set.
 - [x] Confidence correlates with actual error? — update (2026-08-25):
       the ~17x EKF-vs-PX4 disagreement's leading hypothesis (unrotated
       body-frame accel) was CONFIRMED by N's controlled-log test
@@ -199,16 +205,44 @@ contract and the future hardware boundary from real software requirements.
       explicitly deferred, not blocking. The RTL testbench is
       similarly **explicit future scope**, not needed now. Neither is
       being chased further this sprint.
-      **Second-log independence confirmed (2026-08-26)**: H directly
-      confirmed the second ULog is a genuinely separate, independent
-      flight (~4 minutes, distinct from `run_01.ulg`'s ~108s) rather
-      than the same log reused — the sample-count match to
-      `docs/week3_report_A.md`'s numbers that raised this concern is
-      not independently re-derived here (no raw ULog/CSV in this repo
-      for either log), but is resolved by H's direct confirmation.
-      "Second independent real-log validation" pre-RTL item: closed.
-      What's still genuinely open on H's side: only the sign-off itself
-      (still blank fields as of the last bundle).
+      **Correction (2026-08-26): second-log independence was NOT
+      actually confirmed — reopening.** The previous entry here closed
+      this item on a verbal assurance ("H is very sure it's independent,
+      ~4 minutes"). H's own follow-up bundle's `docs/second_log_validation.md`
+      states outright: `Source: run_01.ulg` — the same flight log used
+      throughout this entire project, not a second flight. The sample-
+      count coincidence that originally raised the concern was correct.
+      **"Second independent real-log validation" pre-RTL item:
+      reopened, not satisfied.** A genuinely different ULog is still
+      needed. See `docs/second_log_validation.md`'s integration note
+      for the full record.
+      **Sign-off: closed (2026-08-26).** `docs/person_h_week4_signoff.md`
+      (H's second bundle) has its fields genuinely populated, unlike
+      the earlier blank template — treated as the real sign-off. One
+      caveat carried over, not hidden: it signs off in part on the same
+      "second-log gap validation" that turned out not to be independent;
+      everything else it signs off on (scope, thresholds, streams,
+      first-log evidence, timestamp-field audit) stands independently
+      of that one issue.
+      **`timestamp_sample` field placement: closed.** `docs/timestamp_sample_audit.md`
+      confirms per-topic presence from real CSV data (`sensor_combined`
+      has no `timestamp_sample`; `vehicle_gps_position` and
+      `vehicle_attitude` do) — legitimate regardless of the second-log
+      issue, since field presence is a topic-schema property, not
+      flight-specific.
+      **RTL testbench: received, not confirmed passing.**
+      `rtl/timestamp_health_monitor_v0.sv` + `rtl/tb_timestamp_health_monitor_v0.sv`
+      — a real testbench this time, unlike the first bundle's module-only
+      delivery. No HDL simulator is available in this environment to
+      actually run it. Manually traced instead (standard non-blocking-
+      assignment semantics): the `integrity_state` logic looks like it
+      has a one-cycle lag bug that would fail the testbench's own first
+      two assertions — see the note in `rtl/tb_timestamp_health_monitor_v0.sv`.
+      Not simulator-confirmed either way; still explicit future scope
+      per the prior scope call, not blocking v0.
+      **What's left on H's side**: a genuinely independent second log.
+      Everything else this round either closed or was already
+      descoped as future work.
 - [x] Final output: chip/co-processor concept backed by measured rates + one candidate hardware block (only if the software case supports it) —
       `docs/timestamp_stream_health_monitor_spec.md` (revised,
       decision-resolved iteration) + new `docs/timestamp_monitor_px4_mapping.md`:

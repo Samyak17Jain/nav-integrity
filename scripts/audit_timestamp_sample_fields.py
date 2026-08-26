@@ -2,10 +2,14 @@
 
 Received from Person H (Week4 completion bundle, 2026-08-26), intended
 to close the "timestamp_sample field availability/placement per topic"
-pre-RTL item (docs/hardware_decisions_h_week4.md item 9). Compiles and
-runs cleanly, but no CSVs were provided to run it against, so that item
-remains open until it's actually been run against real data and the
-result recorded.
+pre-RTL item (docs/hardware_decisions_h_week4.md item 9).
+
+Update (2026-08-26): the run this was meant to enable has now happened
+- results recorded in docs/timestamp_sample_audit.md. That item is
+closed. The script itself still hasn't been executed inside this repo/
+environment specifically (the recorded run used H's own environment),
+but the result is corroborated by field presence being a PX4
+topic-schema property, not flight-specific behavior.
 """
 
 import csv
