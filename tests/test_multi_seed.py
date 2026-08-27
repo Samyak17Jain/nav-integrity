@@ -1,12 +1,9 @@
 import os
 import sys
-import pandas as pd
-import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from scripts.run_multi_seed_benchmark import run_multi_seed_benchmark, run_single_seed_scenario
-from src.runner import AVAILABLE_SCENARIOS
 
 
 def test_run_single_seed_scenario_canonical():

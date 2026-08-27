@@ -13,7 +13,6 @@ import sys
 from dataclasses import replace
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 # Allow direct script execution from repo root
@@ -97,7 +96,7 @@ def run_multi_seed_benchmark(
 
         is_fault = fault_type != "none"
         if is_fault:
-            detection_rate = float((group["detected"] == True).mean())
+            detection_rate = float(group["detected"].fillna(False).astype(bool).mean())
             delay_series = group["detection_time_s"].dropna()
             delay_mean = float(delay_series.mean()) if len(delay_series) > 0 else None
             delay_std = float(delay_series.std()) if len(delay_series) > 1 else 0.0
@@ -107,7 +106,7 @@ def run_multi_seed_benchmark(
             detection_rate = None
             delay_mean = delay_std = delay_min = delay_max = None
 
-        fa_rate_runs = float((group["false_alarm"] == True).mean())
+        fa_rate_runs = float(group["false_alarm"].fillna(False).astype(bool).mean())
         prec_mean = float(group["precision"].dropna().mean()) if len(group["precision"].dropna()) > 0 else None
         rec_mean = float(group["recall"].dropna().mean()) if len(group["recall"].dropna()) > 0 else None
 
@@ -143,7 +142,7 @@ def main():
     parser.add_argument("--summary-out", default="reports/multi_seed_benchmark_summary.csv", help="Path to save summary CSV.")
     args = parser.parse_args()
 
-    print(f"Running multi-seed benchmark: {args.num-seeds if hasattr(args, 'num-seeds') else args.num_seeds} seeds across {len(AVAILABLE_SCENARIOS)} scenarios...")
+    print(f"Running multi-seed benchmark: {args.num_seeds} seeds across {len(AVAILABLE_SCENARIOS)} scenarios...")
     runs_df, summary_df = run_multi_seed_benchmark(
         num_seeds=args.num_seeds,
         base_seed=args.base_seed,
