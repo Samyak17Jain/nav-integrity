@@ -288,10 +288,10 @@ meaningfully earlier (see `docs/px4_status_differentiation.md`, which
 already makes this argument correctly for the existing comparison).
 
 ### Week 1 — Fault taxonomy and calibration setup
-- [ ] Finalise fault taxonomy.
-- [ ] Add multi-seed tests.
-- [ ] Analyse startup false alarms.
-- [ ] Add confidence calibration plots.
+- [x] Finalise fault taxonomy — completed in `docs/fault_taxonomy.md` covering GNSS, IMU/stream, and estimator faults mapped to observable PX4 topics and detection mechanisms.
+- [x] Add multi-seed tests — implemented in `scripts/run_multi_seed_benchmark.py` and `tests/test_multi_seed.py`. Evaluated across 10 random seeds (70 total runs) with 100% detection rate and 0.0% steady-state false alarms (`reports/multi_seed_benchmark_summary.csv`).
+- [x] Analyse startup false alarms — documented in `docs/startup_false_alarm_analysis.md` and `scripts/analyze_startup_transients.py`. Quantified convergence transients across warmup durations ($t_{\text{warmup}} \in [0.0\text{s}, 5.0\text{s}]$) and established Pre-Arm vs In-Flight operational boundaries.
+- [x] Add confidence calibration plots — generated in `scripts/plot_confidence_calibration.py`, `reports/confidence_calibration.png`, and `docs/confidence_calibration.md`. Quantified empirical uncertainty containment ($1\sigma, 2\sigma, 3\sigma$) and demonstrated monotonic error stratification across `TRUSTED` ($0.69\text{m}$), `DEGRADED` ($1.39\text{m}$), and `UNTRUSTED` ($2.45\text{m}$) states.
 
 ### Week 2 — Benchmark package
 - [ ] Run 20 seeds per primary fault.
