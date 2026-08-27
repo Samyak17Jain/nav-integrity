@@ -38,7 +38,7 @@ For each fault mode, this taxonomy specifies the physical root cause, observable
 | **STRM-03** | Variable Transport Delay / Latency | Buffering in telemetry link, companion computer queue buildup | Packet arrives late relative to physical epoch ($t_{\text{recv}} - t_{\text{sample}} > \tau$) | Sample vs publication timestamp audit + CUSUM residual growth | Shipped (v0) |
 | **STRM-04** | Duplicate Timestamps | Driver bug, repeated DMA buffer read | $t_k == t_{k-1}$ with non-zero payload | Non-increasing timestamp check ($\Delta t \le 0$) $\to$ `DEGRADED` / reject | Shipped (v0) |
 | **STRM-05** | Out-of-Order Packets | Multi-threaded uORB queue reordering, asynchronous packet routing | $t_k < t_{k-1}$ | Monotonicity check ($\Delta t < 0$) $\to$ `DEGRADED` / reject | Shipped (v0) |
-| **STRM-06** | Clock Resets / Epoch Jumps | PTP/NTP step adjustment, timer counter wrap, system reboot | Large discrete timestamp shift ($|\Delta t| > 10\text{s}$) | Epoch discontinuity detection $\to$ re-initialize observer baseline | Shipped (v0) |
+| **STRM-06** | Clock Resets / Epoch Jumps | PTP/NTP step adjustment, timer counter wrap, system reboot | Large discrete timestamp shift ($|\Delta t| > 10\text{s}$) | Epoch discontinuity detection $\to$ re-initialize observer baseline | Planned (Month 2) |
 | **STRM-07** | Sensor Bias Drift | Temperature gradient, mechanical stress, aging MEMS silicon | Accelerometer / gyro bias slowly wanders over time | EKF bias state tracking + NIS CUSUM accumulation ($S_k \ge 20$) | Shipped (v0) |
 | **STRM-08** | Sensor Clipping / Saturation | High-g shock, aggressive collision, hard landing | `gyro_clipping` / `accelerometer_clipping` flags set on `sensor_combined` | Range thresholding ($\|a\| \ge a_{\text{max}}$) $\to$ `DEGRADED` | Planned (Month 2) |
 | **STRM-09** | Constant-Value / Frozen IMU | Sensor ASIC deadlock, SPI lockup | Identical float outputs across consecutive samples | Multi-sample variance check ($\text{Var}(a_{k:k-N}) < \epsilon_{\text{noise}}$) $\to$ `UNTRUSTED` | Planned (Month 2) |
@@ -53,9 +53,9 @@ For each fault mode, this taxonomy specifies the physical root cause, observable
 | **EST-01** | Covariance Collapse | Overconfident process noise tuning ($Q$ under-modeled) | $\mathbf{P}_k \to 0$, filter ignores valid new measurements | Covariance trace floor check ($\text{Tr}(\mathbf{P}_k) < \sigma_{\text{min}}^2$) $\to$ `UNTRUSTED` | Planned (Month 2) |
 | **EST-02** | Innovation Divergence | Unmodeled dynamics, persistent unrejected outlier | Monotonically increasing $\text{NIS}_k$ over multiple consecutive updates | CUSUM accumulation ($S_k \ge 40$) $\to$ `UNTRUSTED` | Shipped (v0) |
 | **EST-03** | Innovation Oscillation | Heading/yaw misalignment, sign error, severe under-damping | High sign-alternation frequency in residuals $\boldsymbol{\nu}_k$ | Zero-crossing rate on innovation sequences $\to$ `DEGRADED` | Planned (Month 2) |
-| **EST-04** | State Discontinuity / Jump | Numerical instability, matrix ill-conditioning | Instantaneous jump in state vector $\mathbf{x}_k$ between consecutive integration steps | State delta bound ($\|\mathbf{x}_k - \mathbf{x}_{k-1}\| > v_{\text{max}} \Delta t$) $\to$ `UNTRUSTED` | Shipped (v0) |
+| **EST-04** | State Discontinuity / Jump | Numerical instability, matrix ill-conditioning | Instantaneous jump in state vector $\mathbf{x}_k$ between consecutive integration steps | State delta bound ($\|\mathbf{x}_k - \mathbf{x}_{k-1}\| > v_{\text{max}} \Delta t$) $\to$ `UNTRUSTED` | Partial (v0, indirect via NIS only) |
 | **EST-05** | Uncertainty Under-Reporting | Linearization error, unmodeled non-Gaussian noise | Filter reports small $\mathbf{P}_k$ while actual error exceeds $3\sigma$ bound | Consistency monitoring via CUSUM and external aid comparisons | Shipped (v0) |
-| **EST-06** | Premature Fault Clearance | Inappropriate instantaneous recovery before convergence | State jumps back to `TRUSTED` while residuals remain elevated | Hysteresis and minimum recovery dwell window in state machine | Shipped (v0) |
+| **EST-06** | Premature Fault Clearance | Inappropriate instantaneous recovery before convergence | State jumps back to `TRUSTED` while residuals remain elevated | Hysteresis and minimum recovery dwell window in state machine | Planned (Month 2) |
 
 ---
 
@@ -89,3 +89,30 @@ Single-fault scenarios test isolation, but real operations encounter compound fa
 4. **MF-04: Noise Floor Increase + High-Rate Maneuver** (Vibration-induced variance spike during aggressive banking turn).
 
 These combinations will form the core of the Month 2 Week 2 benchmark expansion package.
+
+---
+
+**Integration note (Person D, 2026-08-27):** the taxonomy and PX4 topic
+mapping are solid, well-organized work. Before merging, checked every
+"Shipped (v0)" claim against `src/integrity_monitor.py` and `src/ekf.py`
+rather than accepting the table at face value. Three were overstated
+and corrected above:
+
+- **STRM-06** (clock resets/epoch jumps) — no epoch-discontinuity
+  detection or re-initialization logic exists anywhere in `src/`.
+  Downgraded to Planned.
+- **EST-04** (state discontinuity) — no dedicated state-delta bound
+  check exists; a large enough state jump would likely still surface
+  indirectly through elevated NIS, so marked Partial rather than
+  Planned, but the specific mechanism described (a direct delta-bound
+  check) isn't implemented.
+- **EST-06** (premature fault clearance) — no hysteresis or minimum
+  recovery dwell window exists; `apply_monitor_state()` recomputes the
+  trust state fresh each sample from current NIS/CUSUM/timing alone,
+  with no memory of how long a state has been held. Downgraded to
+  Planned.
+
+Everything else marked "Shipped (v0)" was verified against the actual
+code and holds up (NIS/CUSUM gating, stream-health timing checks, GNSS
+timeout/fix-type/timing checks, bias-drift tracking via the EKF's
+accel-bias state).

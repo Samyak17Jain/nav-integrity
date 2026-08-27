@@ -96,7 +96,7 @@ def run_multi_seed_benchmark(
 
         is_fault = fault_type != "none"
         if is_fault:
-            detection_rate = float(group["detected"].fillna(False).astype(bool).mean())
+            detection_rate = float(group["detected"].infer_objects(copy=False).fillna(False).astype(bool).mean())
             delay_series = group["detection_time_s"].dropna()
             delay_mean = float(delay_series.mean()) if len(delay_series) > 0 else None
             delay_std = float(delay_series.std()) if len(delay_series) > 1 else 0.0

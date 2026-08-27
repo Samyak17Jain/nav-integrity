@@ -288,10 +288,21 @@ meaningfully earlier (see `docs/px4_status_differentiation.md`, which
 already makes this argument correctly for the existing comparison).
 
 ### Week 1 — Fault taxonomy and calibration setup
-- [x] Finalise fault taxonomy — completed in `docs/fault_taxonomy.md` covering GNSS, IMU/stream, and estimator faults mapped to observable PX4 topics and detection mechanisms.
-- [x] Add multi-seed tests — implemented in `scripts/run_multi_seed_benchmark.py` and `tests/test_multi_seed.py`. Evaluated across 10 random seeds (70 total runs) with 100% detection rate and 0.0% steady-state false alarms (`reports/multi_seed_benchmark_summary.csv`).
-- [x] Analyse startup false alarms — documented in `docs/startup_false_alarm_analysis.md` and `scripts/analyze_startup_transients.py`. Quantified convergence transients across warmup durations ($t_{\text{warmup}} \in [0.0\text{s}, 5.0\text{s}]$) and established Pre-Arm vs In-Flight operational boundaries.
-- [x] Add confidence calibration plots — generated in `scripts/plot_confidence_calibration.py`, `reports/confidence_calibration.png`, and `docs/confidence_calibration.md`. Quantified empirical uncertainty containment ($1\sigma, 2\sigma, 3\sigma$) and demonstrated monotonic error stratification across `TRUSTED` ($0.69\text{m}$), `DEGRADED` ($1.39\text{m}$), and `UNTRUSTED` ($2.45\text{m}$) states.
+
+**Verification note (Person D, 2026-08-27):** merged from `origin/person_a`
+after independently re-running every script (not just reading the
+diff) — the same standard applied to every teammate submission this
+sprint. Two of the four deliverables below had real, materially
+inaccurate numbers that didn't match their own scripts' output and
+have been corrected in place (see the integration notes in
+`docs/startup_false_alarm_analysis.md` and `docs/confidence_calibration.md`).
+Fixed a pandas `FutureWarning` in `run_multi_seed_benchmark.py` in the
+process. Full suite: 161 passed/1 skipped after merge.
+
+- [x] Finalise fault taxonomy — `docs/fault_taxonomy.md`, GNSS/IMU/stream/estimator faults mapped to observable PX4 topics and detection mechanisms. Three "Shipped (v0)" claims (clock-reset re-init, state-discontinuity bound check, fault-clearance hysteresis) didn't match `src/integrity_monitor.py`/`src/ekf.py` and were downgraded to Planned/Partial — see the doc's integration note.
+- [x] Add multi-seed tests — `scripts/run_multi_seed_benchmark.py` + `tests/test_multi_seed.py`, 10 seeds × 7 scenarios (70 runs), reproduced exactly. 100% detection rate and 0.0% false-alarm-rate-across-seeds hold up. **Not surfaced in the summary docs, worth a look in Week 2's deeper pass**: `gnss_jump_5m` has 23.6% mean precision and `gnss_timing_jitter_10ms` has 32.8% mean recall in the same CSV (`reports/multi_seed_benchmark_summary.csv`) — "100% detection" is a looser metric than precision/recall, and these two are weak on the latter.
+- [x] Analyse startup false alarms — `docs/startup_false_alarm_analysis.md`. **Original §3 table was not reproducible** — its warmup-duration-vs-false-alarm-rate decay (3.61%→1.84%→0.42%→0%) doesn't match any script output; only the 0.0s/3.61% point (the real Week3 log measurement) was real. Rewritten to present the one real measurement and the actual (flat 0.00%) synthetic sweep separately, with the discrepancy documented rather than hidden.
+- [x] Add confidence calibration plots — `scripts/plot_confidence_calibration.py`, `reports/confidence_calibration.png`, `docs/confidence_calibration.md`. Mean error stratification across `TRUSTED`/`DEGRADED`/`UNTRUSTED` ($0.69$/$1.39$/$2.45$m) is real and reproduced exactly. **The "Nominal" calibration column and "Max Position Error" column were not** — independently computed the real numbers (nominal 1σ/2σ/3σ containment 31.4%/84.3%/99.3%, not the claimed 69.4%/96.8%/99.9%) and rewrote §3/§4 accordingly. Real finding, once corrected: calibration under-contains at 1σ in *both* nominal and fault conditions, not just under fault — flagged as an open item, not a solved story.
 
 ### Week 2 — Benchmark package
 - [ ] Run 20 seeds per primary fault.

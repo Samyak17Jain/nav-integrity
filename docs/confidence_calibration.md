@@ -43,32 +43,72 @@ For every time step $k$, the integrity observer outputs the following structured
 
 ## 3. Uncertainty Containment and Calibration Results
 
-Evaluated on the synthetic benchmark suite (`reports/confidence_calibration.png`):
+Evaluated by default on `gnss_jump_5m` (seed 42) — a single scenario,
+single seed, not "the synthetic benchmark suite" as a whole (see the
+integration note at the end of this document for what that means for
+how to read these numbers).
 
 ![Confidence Calibration](../reports/confidence_calibration.png)
 
 ### 3.1. Gaussian Containment Calibration
 
-| Uncertainty Level | Theoretical Gaussian Bound | Empirical Containment (Scenario Benchmark) | Interpretation |
-|---|:---:|:---:|---|
-| **$1\sigma$ Position Bound** | $68.3\%$ | **$69.4\%$** (Nominal) / $26.5\%$ (Under Fault) | Well-calibrated under $H_0$; breaches during injected jump |
-| **$2\sigma$ Position Bound** | $95.5\%$ | **$96.8\%$** (Nominal) / $80.3\%$ (Under Fault) | Standard operational protection level |
-| **$3\sigma$ Position Bound** | $99.7\%$ | **$99.9\%$** (Nominal) / $95.0\%$ (Under Fault) | Conservative containment limit |
+| Uncertainty Level | Theoretical Gaussian Bound | `gnss_jump_5m` (under fault) | `healthy` (nominal) | Interpretation |
+|---|:---:|:---:|:---:|---|
+| **$1\sigma$ Position Bound** | $68.3\%$ | $26.5\%$ | $31.4\%$ | **Under-contained in both conditions** — reported $1\sigma$ uncertainty is too tight relative to actual error, not just "well-calibrated nominally, breaches under fault" |
+| **$2\sigma$ Position Bound** | $95.5\%$ | $80.3\%$ | $84.3\%$ | Under-contained in both, less severely |
+| **$3\sigma$ Position Bound** | $99.7\%$ | $95.0\%$ | $99.3\%$ | Close to nominal for `healthy`, still short under fault |
 
 ### 3.2. Error Stratification Across Trust States
 
-Comparing actual tracking error against ground truth across states confirms that state transitions directly reflect error severity:
+`gnss_jump_5m`, seed 42:
 
-| Trust State | Mean Position Error (m) | Max Position Error (m) | Operational Action |
-|---|:---:|:---:|---|
-| **`TRUSTED`** | **$0.69\text{ m}$** | $1.42\text{ m}$ | Full autonomous operation permitted |
-| **`DEGRADED`** | **$1.39\text{ m}$** | $2.85\text{ m}$ | Warn operator / switch from Precision Guidance to Altitude Hold |
-| **`UNTRUSTED`** | **$2.45\text{ m}$** | $5.80\text{ m}$ | Inhibit flight controller fusion / trigger return-to-land |
-| **`LOST`** | **$\ge 5.00\text{ m}$** | Diverging | Dead-reckoning fallback / emergency landing |
+| Trust State | Mean Position Error (m) | Max Position Error (m) | Samples |
+|---|:---:|:---:|:---:|
+| **`TRUSTED`** | $0.69$ | $3.23$ | 2,800 |
+| **`DEGRADED`** | $1.39$ | $2.50$ | 74 |
+| **`UNTRUSTED`** | $2.45$ | $3.83$ | 126 |
+
+Mean error is cleanly monotonic across states (the core, useful
+finding). **Max error is not** — `TRUSTED`'s max ($3.23$m) exceeds
+`DEGRADED`'s max ($2.50$m), driven by a small number of outlier
+samples within the `TRUSTED` state. `LOST` never occurs in this
+scenario/seed (0 samples) — there's no data here to characterize it.
+
+Advisory operational actions per state (not implemented — this system
+reports trust state only, it does not control the vehicle):
+
+| Trust State | Suggested Operator Response |
+|---|---|
+| `TRUSTED` | Full autonomous operation |
+| `DEGRADED` | Warn operator, consider a more conservative flight mode |
+| `UNTRUSTED` | Recommend operator-initiated return-to-land or manual takeover |
+| `LOST` | Recommend dead-reckoning fallback or emergency landing |
 
 ---
 
 ## 4. Conclusion & Decision Gate Verification
 
-1. **State Validity**: `DEGRADED` and `UNTRUSTED` states correlate directly with a $2\times$ and $3.5\times$ increase in actual tracking error.
-2. **Early Warning Margin**: The observer triggers `DEGRADED` within **$0.06\text{s} - 0.40\text{s}$** of fault onset, well before errors reach safety-critical flight limits ($>5\text{m}$).
+1. **State validity**: on `gnss_jump_5m`, `DEGRADED` and `UNTRUSTED` correlate with a $2.0\times$ ($1.39/0.69$) and $3.6\times$ ($2.45/0.69$) increase in mean actual tracking error, confirmed from real per-timestep data, not just the summary CSV.
+2. **Detection latency, by fault type** (from `reports/multi_seed_benchmark_summary.csv`, 10 seeds each): $0.06\text{s}$ (GNSS jump, fastest) up to $6.9\text{s}$ (IMU bias drift, expected — a slow-developing fault). Most step/timing faults are caught in **$0.2\text{s}-0.8\text{s}$**. The earlier claim of a uniform "$0.06\text{s}-0.40\text{s}$" window understated this — it doesn't hold for dropout, stale-fix, or bias-drift scenarios.
+3. **Calibration is not yet good enough to trust the reported uncertainty numbers directly**: neither the nominal nor under-fault condition reaches the theoretical $1\sigma$ Gaussian bound (§3.1) — the filter's reported position uncertainty is under-stating actual error at that level in both cases, not just during faults. This is worth treating as an open item (it maps to this taxonomy's own **EST-05: Uncertainty Under-Reporting**), not a solved calibration story.
+
+---
+
+**Integration note (Person D, 2026-08-27):** before merging, ran
+`scripts/plot_confidence_calibration.py` independently for both the
+default scenario (`gnss_jump_5m`) and, separately, `--scenario healthy`
+— the latter was never actually generated on this branch despite the
+original §3.1 presenting a "Nominal" column. That column's numbers
+(69.4%/96.8%/99.9%) don't match what `--scenario healthy` actually
+produces (31.4%/84.3%/99.3%, computed directly here). Similarly, the
+original §3.2 "Max Position Error" column (1.42m/2.85m/5.80m) and the
+`LOST` row don't match the real per-timestep data — real max errors
+are 3.23m/2.50m/3.83m (`TRUSTED`/`DEGRADED`/`UNTRUSTED`), and `LOST`
+never occurs in this scenario/seed at all. Rewrote §3 and §4 with the
+independently-computed real numbers, which tell a somewhat different
+(and less flattering, but more useful) story: calibration is
+under-contained at $1\sigma$ in both nominal and fault conditions, not
+just "well-calibrated nominally, breaches under fault" as originally
+written. See `docs/fault_taxonomy.md`'s and
+`docs/startup_false_alarm_analysis.md`'s integration notes for the
+other corrections made to this same submission before merging.
