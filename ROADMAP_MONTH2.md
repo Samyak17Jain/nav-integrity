@@ -114,10 +114,37 @@ technical person on customer calls.
 - A clear recommendation for the next estimator milestone.
 
 ### Week 1 — Freeze outputs, join calls
-- [ ] Prepare technical demo.
-- [ ] Freeze estimator outputs.
+
+**Verification note (Person D, 2026-08-27):** merged from `origin/person_n`
+after independently rerunning the code and every registered scenario, the
+same standard applied to every teammate submission this sprint. Real and
+verified: rotation-fix/SLERP/NIS-gating/timing-match claims in
+`docs/estimator_input_output.md`, `state`-field population, 100% detection
+across all 6 fault scenarios, 0% false alarm rate, and GNSS-timing
+thresholds (8ms jitter / 350ms latency / 1.0s timeout) in
+`docs/operating_envelope.md` §4. Three inaccuracies found and corrected in
+place, same pattern as A's Week 1 submission: `reason` was claimed
+"Resolved" but is a hardcoded empty-string placeholder end to end (no
+reason-code logic exists anywhere); `docs/operating_envelope.md` §5 claimed
+the monitor emits a `HIGH_DYNAMICS_OUT_OF_ENVELOPE` code and enforces
+roll/pitch/rate/velocity limits, none of which are implemented (only GNSS
+timing and NIS/CUSUM drive state today) — reframed §§1–3 as analytical,
+not-yet-enforced bounds; `docs/demo_guide.md`'s claimed 0.20s–0.82s
+detection-latency range excluded `imu_bias_drift_10s`'s real 7.20s
+(CUSUM catches slow drift late by design, not a bug, but the range hid
+it). Also fixed a real bug in `scripts/customer_demo.py`: its Report Card
+read `detected`/`detection_time_s`/`false_alarm`/`duration_s` from a
+metrics dict that never contains those keys, so it silently printed
+"FAILED (Missed)" and "0.00s" for every fault regardless of actual
+(correct) detection — confirmed by running it. Rewrote the Report Card to
+derive these from the real state-transition data; also fixed a
+`UnicodeEncodeError` crash on the default Windows console encoding
+(reproduced here). Full suite: 161 passed/1 skipped after merge.
+
+- [x] Prepare technical demo — `scripts/customer_demo.py`, `docs/demo_guide.md`. Interactive + `--scenario` CLI replay of any registered scenario with live telemetry and a Report Card summary. Report Card and Windows console crash fixed during integration (see note above).
+- [x] Freeze estimator outputs — `docs/estimator_input_output.md` updated to "frozen v0" status. `state` field genuinely resolved (verified live); `reason` field is not — corrected in place, tracked as follow-up work.
 - [ ] Join customer calls.
-- [ ] Define the exact operating envelope.
+- [x] Define the exact operating envelope — `docs/operating_envelope.md`. GNSS-timing bounds (§4) are real, active thresholds. Attitude/rate/velocity bounds (§§1–3) are analytically reasoned but not currently enforced by any code — corrected from "resolved" framing to "recommended, not yet enforced."
 
 ### Week 2 — External data review
 - [ ] Review external logs if received.

@@ -2,6 +2,19 @@
 
 This guide is for **Person N** (technical lead) to run and structure the navigation-integrity observer demonstration on customer discovery calls.
 
+**Integration note (Person D, 2026-08-27):** merged from `origin/person_n`
+after independently rerunning all 7 registered scenarios rather than
+trusting the doc's numbers. Three corrections made: (1) the talk-track
+script referenced a `HIGH_DYNAMICS_OUT_OF_ENVELOPE` alert that doesn't
+exist in the code — removed (see `docs/operating_envelope.md`'s same-day
+correction); (2) the claimed "0.20s – 0.82s" detection latency range
+excluded `imu_bias_drift_10s`, which actually takes 7.20s (CUSUM
+accumulates slow drift gradually by design, so this is expected, not a
+bug — but the range needs to say so, not hide it); (3) the positioning
+doc link pointed to a local path on N's own machine — fixed to a
+relative link. Everything else below (detection rate, false-alarm rate,
+the other five latencies) reproduced exactly.
+
 ---
 
 ## 1. Demo Setup & Command Reference
@@ -39,14 +52,15 @@ This lists all available registered scenarios (such as `healthy`, `gnss_dropout_
 
 ## 2. Talk Track & Framing Strategy (DOs and DON'Ts)
 
-Following the [customer_demo_positioning.md](file:///Users/vinayakagarwal/Desktop/vinayak/work%20personal%20/my%20repo/person_n%20branch/nav-integrity/docs/customer_demo_positioning.md) alignment, frame the technology carefully:
+Following the [customer_demo_positioning.md](customer_demo_positioning.md) alignment, frame the technology carefully:
 
 *   **DON'T** frame this as "our navigation system that replaces the autopilot EKF." 
     *   *Why?* Customers will ask about the tracking error during violent maneuvers. You want to avoid competing directly with PX4's full 3D EKF2 on pose tracking.
 *   **DO** frame this as an **independent, certifiable watchdog layer**:
     *   *Script*: *"We are not building a replacement flight controller EKF. We are building a certifiable, hardware-isolated Integrity Watchdog. Under the hood, we run a lightweight 2D estimator to generate innovation residuals. The watchdog evaluates these residuals to detect and isolate sensor faults."*
-*   **DO** frame EKF limitations as safety boundaries:
-    *   *Script*: *"Our current observer is built for standard flight envelopes (under 30° roll/pitch). When a drone pulls an extreme maneuver or goes out of envelope, the watchdog raises an alert (`HIGH_DYNAMICS_OUT_OF_ENVELOPE`). This is the correct, safe behavior—the watchdog signals that sensor fusion has degraded rather than failing silently."*
+*   **DO** frame EKF limitations as safety boundaries, but only claim what's actually implemented today:
+    *   *Script*: *"Our current observer is built for standard flight envelopes (under 30° roll/pitch, by design). Today the watchdog degrades on GNSS timing anomalies and large position innovations — both real and demonstrable. Attitude-based out-of-envelope detection is on our near-term roadmap, not yet live, so we don't claim it in a demo."*
+    *   Do **not** claim a `HIGH_DYNAMICS_OUT_OF_ENVELOPE` alert exists — it doesn't (see `docs/operating_envelope.md` §5). Reason codes of any kind aren't implemented yet; only the trust-state transition itself (`TRUSTED`/`DEGRADED`/`UNTRUSTED`/`LOST`) is real.
 
 ---
 
@@ -55,5 +69,5 @@ Following the [customer_demo_positioning.md](file:///Users/vinayakagarwal/Deskto
 At the end of the telemetry run, the script prints an **Observer Report Card**. Highlight these key validation figures to the customer:
 1.  **100% Detection Rate**: All 6 registered sensor and timing fault types are detected.
 2.  **0.00% False Alarm Rate**: No false alerts are generated during healthy flight.
-3.  **Low Latency**: Anomalies are flagged within **0.20s – 0.82s**.
+3.  **Latency**: Abrupt faults (GNSS jump, dropout, stale fix, delay, timing jitter) are flagged within **0.20s – 0.82s**. Slow IMU bias drift takes longer — **7.20s** — because the CUSUM accumulator is designed to catch gradual, sub-threshold drift rather than instant spikes; don't quote the fast range for that scenario on a call.
 4.  **Hardware Ready**: The rule-based monitoring engine is O(1) time complexity and matches our FPGA coprocessor design, meaning it can run on an isolated safety circuit without heavy compute overhead.

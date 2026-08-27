@@ -19,6 +19,17 @@ import pandas as pd
 # Align python path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# The telemetry table uses block-drawing characters (█░◀). The default
+# Windows console codepage (cp1252) can't encode them and raises
+# UnicodeEncodeError mid-demo; force UTF-8 stdout/stderr so the script
+# doesn't crash on a customer's machine.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8")
+        except (ValueError, OSError):
+            pass
+
 from src.runner import list_scenarios, get_scenario, run_experiment
 
 # ANSI Colors for terminal visualization
@@ -178,34 +189,43 @@ def main() -> None:
             time.sleep(min(sleep_s, 0.2))  # cap sleep to 200ms to keep demo snappy
             
     print("-" * 100)
-    
+
     # Final Summary Dashboard
     print_banner("INTEGRITY OBSERVER REPORT CARD (v0)", CYAN)
-    
+
     # Frame EKF correctly (Innovation generator, not primary estimator)
     print(f"{BOLD}Independent Observer Positioning:{RESET}")
     print(f"  - The 2D EKF acts strictly as a {BOLD}residual generator{RESET} for watchdog metrics.")
     print("  - It is an out-of-band observer, not a replacement for PX4's 3D EKF2.")
     print("  - All state transitions and safety warnings are certifiable & deterministic.")
-    
+
+    # Detection/false-alarm outcome is derived directly from the full-resolution
+    # merged_df state column (not `metrics`, which comes from compute_error_metrics()
+    # and never carries detected/detection_time_s/false_alarm/duration_s — reading
+    # those via .get(..., False/0.0) silently reported every fault as "missed").
+    duration_s = float(merged_df["t"].iloc[-1] - merged_df["t"].iloc[0]) if not merged_df.empty else 0.0
+    non_trusted = merged_df[merged_df["state"] != "TRUSTED"]
+
     print(f"\n{BOLD}Observer Performance Metrics:{RESET}")
-    print(f"  - Total Replay Duration:       {metrics.get('duration_s', 0.0):.2f} s")
+    print(f"  - Total Replay Duration:       {duration_s:.2f} s")
     print(f"  - Max Tracking Error:          {metrics.get('max_pos_error_m', 0.0):.2f} m")
-    
+
     # Fault metrics
     fault_type = s_meta.metadata.get('fault', {}).get('type', 'none')
-    detected = metrics.get('detected', False)
     if fault_type != 'none':
+        after_onset = non_trusted[non_trusted["t"] >= onset_time] if onset_time is not None else non_trusted
+        detected = not after_onset.empty
+        detection_time_s = float(after_onset["t"].iloc[0] - onset_time) if detected and onset_time is not None else 0.0
         status_str = f"{GREEN}PASSED (Detected){RESET}" if detected else f"{RED}FAILED (Missed){RESET}"
         print(f"  - Fault Type:                  {BOLD}{fault_type}{RESET}")
         print(f"  - Verification Outcome:        {status_str}")
-        print(f"  - Detection Latency:           {BOLD}{metrics.get('detection_time_s', 0.0):.2f} s{RESET}")
+        print(f"  - Detection Latency:           {BOLD}{detection_time_s:.2f} s{RESET}")
     else:
-        false_alarm = metrics.get('false_alarm', False)
+        false_alarm = not non_trusted.empty
         status_str = f"{GREEN}PASSED (No False Alarms){RESET}" if not false_alarm else f"{RED}FAILED (False Alarm Raised){RESET}"
         print(f"  - Fault Type:                  {BOLD}None (Healthy Baseline){RESET}")
         print(f"  - Verification Outcome:        {status_str}")
-        
+
     print(f"  - Position RMSE:               {metrics.get('rmse_pos_m', 0.0):.4f} m")
     print(f"  - Velocity RMSE:               {metrics.get('rmse_vel_mps', 0.0):.4f} m/s")
     print("=" * 80)

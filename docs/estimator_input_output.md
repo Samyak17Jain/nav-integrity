@@ -85,10 +85,25 @@ Required output columns:
 
 ### Implementation Status & Resolved Boundaries
 
+**Integration note (Person D, 2026-08-27):** merged from `origin/person_n`
+after independently rerunning the code, not just reading the diff. This
+section originally claimed both `state` *and* `reason` were "Resolved" as
+one bullet. `state` is: `src.integrity_monitor.apply_monitor_state()`
+genuinely overwrites the `run_estimator()` placeholder with a real
+`TRUSTED`/`DEGRADED`/`UNTRUSTED`/`LOST` trust state (verified live —
+`gnss_jump_5m` correctly transitions to `DEGRADED` then `UNTRUSTED` at
+t=15.20s, 0.20s after the 15.0s fault onset). `reason` is not: it is
+hardcoded to `""` in `ekf.py:362` and `apply_monitor_state()` never writes
+to that column at all — no reason-code string is emitted anywhere in the
+codebase. Split into two bullets below to reflect that; the output table
+above (unchanged) was already correct about `reason` remaining a
+placeholder.
+
 The original Week 1 limitations have been resolved as follows for the frozen v0 release:
 *   **Body-to-NED Rotation**: Resolved. Raw body-frame accelerometer values are rotated into the NED world frame using the SLERP-interpolated quaternion (from the `vehicle_attitude` stream) in the conversion layer before being consumed by the estimator.
 *   **Fault Gating**: Resolved. A chi-square test on the Normalized Innovation Squared (NIS) is active in the EKF update step to reject outlier updates.
-*   **State & Reason fields**: Resolved. These fields are populated at the boundary by the deterministic rule-based and CUSUM integrity monitor.
+*   **State field**: Resolved. `state` is populated at the boundary by the deterministic rule-based and CUSUM integrity monitor (`apply_monitor_state()`).
+*   **Reason field**: Not resolved. `reason` remains a hardcoded empty-string placeholder end to end — no reason-code logic exists yet in `src/ekf.py` or `src/integrity_monitor.py`. Needed before any customer-facing reason code (e.g. the envelope reason codes below) can actually be emitted.
 *   **Timing Gaps & Variable-Rate**: Resolved. Clock differences and timing mismatches are resolved using a nearest-neighbor matching search with configurable tolerance.
 
 ### Remaining Architectural Constraints (2D EKF v0)
