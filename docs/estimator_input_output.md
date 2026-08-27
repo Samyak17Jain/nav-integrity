@@ -1,4 +1,6 @@
-## Confirmed estimator interface
+# Frozen v0 Estimator Interface
+
+This document specifies the frozen interface and data contract for the 2D Extended Kalman Filter (`run_estimator`) as of Month 1 close.
 
 ### Function
 
@@ -81,13 +83,15 @@ Required output columns:
 | `state` | Currently `"TRUSTED"` placeholder |
 | `reason` | Currently empty-string placeholder |
 
-### Current limitations
+### Implementation Status & Resolved Boundaries
 
-- `gz` is not used.
-- Orientation is not estimated.
-- Body-frame acceleration is consumed directly by the current estimator.
-- GNSS quality fields are not used.
-- Fault gating is not implemented.
-- `state` and `reason` are placeholders.
-- The estimator assumes a fixed `dt`.
-- Timing gaps and variable-rate IMU data require an integration policy.
+The original Week 1 limitations have been resolved as follows for the frozen v0 release:
+*   **Body-to-NED Rotation**: Resolved. Raw body-frame accelerometer values are rotated into the NED world frame using the SLERP-interpolated quaternion (from the `vehicle_attitude` stream) in the conversion layer before being consumed by the estimator.
+*   **Fault Gating**: Resolved. A chi-square test on the Normalized Innovation Squared (NIS) is active in the EKF update step to reject outlier updates.
+*   **State & Reason fields**: Resolved. These fields are populated at the boundary by the deterministic rule-based and CUSUM integrity monitor.
+*   **Timing Gaps & Variable-Rate**: Resolved. Clock differences and timing mismatches are resolved using a nearest-neighbor matching search with configurable tolerance.
+
+### Remaining Architectural Constraints (2D EKF v0)
+*   **No 3D/Altitude Estimation**: The EKF tracks horizontal position ($p_x, p_y$) and velocity ($v_x, v_y$) only. Vertical/altitude components are out of scope.
+*   **No Gyro Fusion / Attitude Estimation**: Gyroscope yaw rate (`gz`) is not fused in the 2D state vector. The attitude used for body-to-world rotation is sourced from PX4's own attitude estimate.
+*   **Fixed IMU Time Step (`dt`)**: The estimator assumes a constant step size `dt`. Gaps are handled by dropouts in the conversion layer rather than dynamic time-step integration inside the EKF matrix propagation equations.
