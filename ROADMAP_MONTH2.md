@@ -164,7 +164,9 @@ introductions to technical decision-makers.
 ### Week 1 — Start outreach
 - [ ] Send at least 20 targeted messages.
 - [ ] Schedule 5 calls.
-- [ ] Prepare customer tracker.
+- [ ] Prepare customer tracker. — 70-person target list compiled
+      2026-08-27, mailing about to start; tracker (status/follow-up
+      tracking, not just the list) still to build.
 - [ ] Create one-page product brief.
 
 ### Week 2 — First calls
