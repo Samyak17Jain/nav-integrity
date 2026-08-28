@@ -69,13 +69,19 @@ def simulate_imu(true_df: pd.DataFrame, cfg: SimConfig, rng: np.random.Generator
     ax = ax_true + rng.normal(0, cfg.imu_accel_noise_std, size=len(ax_true))
     ay = ay_true + rng.normal(0, cfg.imu_accel_noise_std, size=len(ay_true))
 
-    if cfg.fault_type == "imu_bias_drift" and cfg.fault_onset_time is not None and cfg.fault_duration is not None:
+    # IMU fault injection
+    if cfg.fault_onset_time is not None and cfg.fault_duration is not None:
         fault_start = float(cfg.fault_onset_time)
         fault_end = fault_start + float(cfg.fault_duration)
         mask = (true_df["t"].values >= fault_start) & (true_df["t"].values < fault_end)
-        drift = np.linspace(0.0, 1.5, np.count_nonzero(mask))
-        ax[mask] = ax[mask] + drift
-        ay[mask] = ay[mask] + 0.5 * drift
+
+        if cfg.fault_type in ("imu_bias_drift", "mf_dropout_and_imu_drift") and np.count_nonzero(mask) > 0:
+            drift = np.linspace(0.0, 1.5, np.count_nonzero(mask))
+            ax[mask] = ax[mask] + drift
+            ay[mask] = ay[mask] + 0.5 * drift
+        elif cfg.fault_type == "mf_noise_and_maneuver" and np.count_nonzero(mask) > 0:
+            ax[mask] += rng.normal(0, cfg.imu_accel_noise_std * 3.0, size=np.count_nonzero(mask))
+            ay[mask] += rng.normal(0, cfg.imu_accel_noise_std * 3.0, size=np.count_nonzero(mask))
 
     return pd.DataFrame({"t": true_df["t"].values, "ax": ax, "ay": ay})
 
@@ -91,52 +97,55 @@ def simulate_gnss(true_df: pd.DataFrame, cfg: SimConfig, rng: np.random.Generato
     sampled = true_df.iloc[::step].copy()
 
     n = len(sampled)
-    x_noisy = sampled["true_x"].values + rng.normal(0, cfg.gnss_pos_noise_std, size=n)
-    y_noisy = sampled["true_y"].values + rng.normal(0, cfg.gnss_pos_noise_std, size=n)
+    gnss_noise = cfg.gnss_pos_noise_std
+    x_noisy = sampled["true_x"].values + rng.normal(0, gnss_noise, size=n)
+    y_noisy = sampled["true_y"].values + rng.normal(0, gnss_noise, size=n)
 
     valid = np.ones(n, dtype=bool)
-    if cfg.fault_type == "gnss_dropout" and cfg.fault_onset_time is not None and cfg.fault_duration is not None:
-        fault_start = float(cfg.fault_onset_time)
-        fault_end = fault_start + float(cfg.fault_duration)
-        valid[(sampled["t"].values >= fault_start) & (sampled["t"].values < fault_end)] = False
-    elif cfg.fault_type == "gnss_jump" and cfg.fault_onset_time is not None and cfg.fault_duration is not None:
-        fault_start = float(cfg.fault_onset_time)
-        fault_end = fault_start + float(cfg.fault_duration)
-        jump_mask = (sampled["t"].values >= fault_start) & (sampled["t"].values < fault_end)
-        x_noisy[jump_mask] = x_noisy[jump_mask] + 5.0
-        y_noisy[jump_mask] = y_noisy[jump_mask] + 5.0
-    elif cfg.fault_type == "gnss_timing_error" and cfg.fault_onset_time is not None and cfg.fault_duration is not None:
-        fault_start = float(cfg.fault_onset_time)
-        fault_end = fault_start + float(cfg.fault_duration)
-        timing_mask = (sampled["t"].values >= fault_start) & (sampled["t"].values < fault_end)
 
-        # Simulate a realistic sensor timing fault: the GNSS receiver reports a
-        # valid measurement but with stale timing, so the fix is no longer fresh
-        # enough to trust. The monitor is responsible for using this validity
-        # flag as a freshness signal rather than assuming packet existence equals
-        # validity.
-        valid[timing_mask] = False
-    elif cfg.fault_type == "gnss_timing_jitter" and cfg.fault_onset_time is not None and cfg.fault_duration is not None:
+    if cfg.fault_onset_time is not None and cfg.fault_duration is not None:
         fault_start = float(cfg.fault_onset_time)
         fault_end = fault_start + float(cfg.fault_duration)
-        jitter_mask = (sampled["t"].values >= fault_start) & (sampled["t"].values < fault_end)
+        f_mask = (sampled["t"].values >= fault_start) & (sampled["t"].values < fault_end)
 
-        # Add small timestamp jitter during the fault window (±10 ms)
-        t_values = sampled["t"].values.copy()
-        jitter = rng.uniform(-0.01, 0.01, size=n)
-        t_values[jitter_mask] += jitter[jitter_mask]
-        sampled["t"] = t_values
-    elif cfg.fault_type == "gnss_delay" and cfg.fault_onset_time is not None and cfg.fault_duration is not None:
-        fault_start = float(cfg.fault_onset_time)
-        fault_end = fault_start + float(cfg.fault_duration)
-        delay_mask = (sampled["t"].values >= fault_start) & (sampled["t"].values < fault_end)
-
-        # Add measurement arrival delay (100-300 ms) but preserve measurement timestamp
-        # This simulates delayed processing in the GNSS receiver pipeline
-        t_values = sampled["t"].values.copy()
-        delays = rng.uniform(0.1, 0.3, size=n)
-        t_values[delay_mask] += delays[delay_mask]
-        sampled["t"] = t_values
+        if cfg.fault_type in ("gnss_dropout", "mf_dropout_and_imu_drift"):
+            valid[f_mask] = False
+        elif cfg.fault_type == "gnss_jump":
+            x_noisy[f_mask] += 5.0
+            y_noisy[f_mask] += 5.0
+        elif cfg.fault_type == "mf_jump_and_delay":
+            x_noisy[f_mask] += 5.0
+            y_noisy[f_mask] += 5.0
+            t_values = sampled["t"].values.copy()
+            delays = rng.uniform(0.1, 0.3, size=n)
+            t_values[f_mask] += delays[f_mask]
+            sampled["t"] = t_values
+        elif cfg.fault_type == "gnss_timing_error":
+            valid[f_mask] = False
+        elif cfg.fault_type == "mf_stale_and_gap":
+            # Freeze position coordinates to value at fault start AND drop intermittent samples
+            if np.any(f_mask):
+                first_idx = np.where(f_mask)[0][0]
+                frozen_x = x_noisy[first_idx]
+                frozen_y = y_noisy[first_idx]
+                x_noisy[f_mask] = frozen_x
+                y_noisy[f_mask] = frozen_y
+                # Drop every other sample during the fault
+                valid_indices = np.where(f_mask)[0]
+                valid[valid_indices[::2]] = False
+        elif cfg.fault_type == "gnss_timing_jitter":
+            t_values = sampled["t"].values.copy()
+            jitter = rng.uniform(-0.01, 0.01, size=n)
+            t_values[f_mask] += jitter[f_mask]
+            sampled["t"] = t_values
+        elif cfg.fault_type == "gnss_delay":
+            t_values = sampled["t"].values.copy()
+            delays = rng.uniform(0.1, 0.3, size=n)
+            t_values[f_mask] += delays[f_mask]
+            sampled["t"] = t_values
+        elif cfg.fault_type == "mf_noise_and_maneuver":
+            x_noisy[f_mask] += rng.normal(0, gnss_noise * 3.0, size=np.count_nonzero(f_mask))
+            y_noisy[f_mask] += rng.normal(0, gnss_noise * 3.0, size=np.count_nonzero(f_mask))
 
     return pd.DataFrame({
         "t": sampled["t"].values,

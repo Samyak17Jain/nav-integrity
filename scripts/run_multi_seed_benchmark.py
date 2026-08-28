@@ -109,6 +109,11 @@ def run_multi_seed_benchmark(
         fa_rate_runs = float(group["false_alarm"].fillna(False).astype(bool).mean())
         prec_mean = float(group["precision"].dropna().mean()) if len(group["precision"].dropna()) > 0 else None
         rec_mean = float(group["recall"].dropna().mean()) if len(group["recall"].dropna()) > 0 else None
+        miss_mean = float(group["miss_rate"].dropna().mean()) if len(group["miss_rate"].dropna()) > 0 else None
+
+        recovery_series = group["recovery_time_s"].dropna()
+        recovery_mean = float(recovery_series.mean()) if len(recovery_series) > 0 else None
+        recovery_std = float(recovery_series.std()) if len(recovery_series) > 1 else 0.0
 
         pos_rmse_mean = float(group["rmse_pos_m"].mean())
         pos_rmse_std = float(group["rmse_pos_m"].std()) if len(group) > 1 else 0.0
@@ -123,8 +128,11 @@ def run_multi_seed_benchmark(
             "detection_delay_std_s": delay_std,
             "detection_delay_min_s": delay_min,
             "detection_delay_max_s": delay_max,
+            "recovery_delay_mean_s": recovery_mean,
+            "recovery_delay_std_s": recovery_std,
             "precision_mean": prec_mean,
             "recall_mean": rec_mean,
+            "miss_rate_mean": miss_mean,
             "rmse_pos_m_mean": pos_rmse_mean,
             "rmse_pos_m_std": pos_rmse_std,
         })

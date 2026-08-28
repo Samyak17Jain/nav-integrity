@@ -187,6 +187,94 @@ AVAILABLE_SCENARIOS: dict[str, Scenario] = {
             }
         },
     ),
+    "mf_dropout_and_imu_drift": Scenario(
+        name="mf_dropout_and_imu_drift",
+        sim_config=SimConfig(
+            duration_s=60.0,
+            dt=0.02,
+            gnss_period_s=0.2,
+            trajectory="constant_velocity",
+            speed_mps=5.0,
+            seed=42,
+            fault_type="mf_dropout_and_imu_drift",
+            fault_onset_time=15.0,
+            fault_duration=10.0,
+        ),
+        description="Multi-fault (MF-01): GNSS signal dropout combined with accelerating IMU bias drift.",
+        metadata={
+            "fault": {
+                "type": "mf_dropout_and_imu_drift",
+                "onset_time_s": 15.0,
+                "duration_s": 10.0,
+            }
+        },
+    ),
+    "mf_jump_and_delay": Scenario(
+        name="mf_jump_and_delay",
+        sim_config=SimConfig(
+            duration_s=60.0,
+            dt=0.02,
+            gnss_period_s=0.2,
+            trajectory="constant_velocity",
+            speed_mps=5.0,
+            seed=42,
+            fault_type="mf_jump_and_delay",
+            fault_onset_time=15.0,
+            fault_duration=5.0,
+        ),
+        description="Multi-fault (MF-02): GNSS 5m step jump combined with 100-300ms arrival latency.",
+        metadata={
+            "fault": {
+                "type": "mf_jump_and_delay",
+                "onset_time_s": 15.0,
+                "duration_s": 5.0,
+            }
+        },
+    ),
+    "mf_stale_and_gap": Scenario(
+        name="mf_stale_and_gap",
+        sim_config=SimConfig(
+            duration_s=60.0,
+            dt=0.02,
+            gnss_period_s=0.2,
+            trajectory="constant_velocity",
+            speed_mps=5.0,
+            seed=42,
+            fault_type="mf_stale_and_gap",
+            fault_onset_time=20.0,
+            fault_duration=10.0,
+        ),
+        description="Multi-fault (MF-03): Frozen GNSS fix arriving with intermittent packet drops.",
+        metadata={
+            "fault": {
+                "type": "mf_stale_and_gap",
+                "onset_time_s": 20.0,
+                "duration_s": 10.0,
+            }
+        },
+    ),
+    "mf_noise_and_maneuver": Scenario(
+        name="mf_noise_and_maneuver",
+        sim_config=SimConfig(
+            duration_s=60.0,
+            dt=0.02,
+            gnss_period_s=0.2,
+            trajectory="turning_motion",
+            speed_mps=5.0,
+            seed=42,
+            fault_type="mf_noise_and_maneuver",
+            fault_onset_time=15.0,
+            fault_duration=10.0,
+        ),
+        description="Multi-fault (MF-04): 3x elevated IMU/GNSS noise floor during turning maneuver.",
+        metadata={
+            "fault": {
+                "type": "mf_noise_and_maneuver",
+                "onset_time_s": 15.0,
+                "duration_s": 10.0,
+            }
+        },
+    ),
 }
 
 

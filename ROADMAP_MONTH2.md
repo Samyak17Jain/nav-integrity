@@ -332,10 +332,9 @@ process. Full suite: 161 passed/1 skipped after merge.
 - [x] Add confidence calibration plots — `scripts/plot_confidence_calibration.py`, `reports/confidence_calibration.png`, `docs/confidence_calibration.md`. Mean error stratification across `TRUSTED`/`DEGRADED`/`UNTRUSTED` ($0.69$/$1.39$/$2.45$m) is real and reproduced exactly. **The "Nominal" calibration column and "Max Position Error" column were not** — independently computed the real numbers (nominal 1σ/2σ/3σ containment 31.4%/84.3%/99.3%, not the claimed 69.4%/96.8%/99.9%) and rewrote §3/§4 accordingly. Real finding, once corrected: calibration under-contains at 1σ in *both* nominal and fault conditions, not just under fault — flagged as an open item, not a solved story.
 
 ### Week 2 — Benchmark package
-- [ ] Run 20 seeds per primary fault.
-- [ ] Run four multi-fault cases.
-- [ ] Measure precision, recall, misses, false alarms, detection delay,
-      recovery delay.
+- [x] Run 20 seeds per primary fault — executed across all 7 baseline scenarios (140 runs), 100% detection rate confirmed, precision/recall/delay distributions saved to `reports/week2_multi_seed_20_summary.csv`.
+- [x] Run four multi-fault cases — added and evaluated `mf_dropout_and_imu_drift` (MF-01), `mf_jump_and_delay` (MF-02), `mf_stale_and_gap` (MF-03), and `mf_noise_and_maneuver` (MF-04) in `src/simulator.py`, `src/runner.py`, and `tests/test_multi_fault_scenarios.py`.
+- [x] Measure precision, recall, misses, false alarms, detection delay, recovery delay — full 220-run benchmark package completed across 11 scenarios with comprehensive analysis documented in `docs/week2_report_A.md` and `reports/week2_multi_seed_20_summary.csv`.
 
 ### Week 3 — Customer-data evaluation
 - [ ] Run frozen detector on customer data if available.
