@@ -332,9 +332,37 @@ process. Full suite: 161 passed/1 skipped after merge.
 - [x] Add confidence calibration plots — `scripts/plot_confidence_calibration.py`, `reports/confidence_calibration.png`, `docs/confidence_calibration.md`. Mean error stratification across `TRUSTED`/`DEGRADED`/`UNTRUSTED` ($0.69$/$1.39$/$2.45$m) is real and reproduced exactly. **The "Nominal" calibration column and "Max Position Error" column were not** — independently computed the real numbers (nominal 1σ/2σ/3σ containment 31.4%/84.3%/99.3%, not the claimed 69.4%/96.8%/99.9%) and rewrote §3/§4 accordingly. Real finding, once corrected: calibration under-contains at 1σ in *both* nominal and fault conditions, not just under fault — flagged as an open item, not a solved story.
 
 ### Week 2 — Benchmark package
+
+**Verification note (Person D, 2026-08-28):** merged from `origin/person_a`
+after the same independent-rerun standard as every submission this sprint
+— isolated worktree, reran `scripts/run_multi_seed_benchmark.py --num-seeds 20`
+from scratch and diffed against the committed CSVs. Genuinely clean this
+time: every number in `docs/Month2_week2_report_A.md` (detection delays,
+precision/recall, recovery delays, RMSE, across all 11 scenarios)
+reproduced bit-exact (floating-point-epsilon only). No fabrication, no
+false "Resolved" claims. Full suite: 166 passed/1 skipped.
+
+One real signal sitting in the raw data but not mentioned in the report,
+worth carrying into Week 3: `false_alarm_rate_across_seeds` is **5%
+(1/20), uniformly, across 10 of the 11 scenarios** — not 0% as the
+executive summary's framing implies. Traced it to seed 61 specifically:
+that seed's pre-fault convergence transient (before t=15s, same base
+noise draw shared across scenarios) briefly trips a non-`TRUSTED` state
+in every scenario that reuses it (`mf_noise_and_maneuver`, on the
+different `turning_motion` trajectory, hits it via seed 45 instead — same
+mechanism, different seed). This directly connects to A's own Week 1
+`docs/startup_false_alarm_analysis.md` (warmup-period false alarms) but
+tests a different axis — seed variability rather than warmup-duration
+sweep — and wasn't covered there. Not a bug, not fabricated, just an
+unmentioned real finding: a 1-in-20-seed chance of a false alarm during
+the pre-fault convergence window is worth a line in the report and a
+Week 3 look at whether it's reproducible/explicable at the trajectory
+level. (Also fixed a stale filename reference below: the report is
+`docs/Month2_week2_report_A.md`, not `docs/week2_report_A.md`.)
+
 - [x] Run 20 seeds per primary fault — executed across all 7 baseline scenarios (140 runs), 100% detection rate confirmed, precision/recall/delay distributions saved to `reports/week2_multi_seed_20_summary.csv`.
 - [x] Run four multi-fault cases — added and evaluated `mf_dropout_and_imu_drift` (MF-01), `mf_jump_and_delay` (MF-02), `mf_stale_and_gap` (MF-03), and `mf_noise_and_maneuver` (MF-04) in `src/simulator.py`, `src/runner.py`, and `tests/test_multi_fault_scenarios.py`.
-- [x] Measure precision, recall, misses, false alarms, detection delay, recovery delay — full 220-run benchmark package completed across 11 scenarios with comprehensive analysis documented in `docs/week2_report_A.md` and `reports/week2_multi_seed_20_summary.csv`.
+- [x] Measure precision, recall, misses, false alarms, detection delay, recovery delay — full 220-run benchmark package completed across 11 scenarios with comprehensive analysis documented in `docs/Month2_week2_report_A.md` and `reports/week2_multi_seed_20_summary.csv`. See verification note above re: the unmentioned 5% pre-onset false-alarm rate.
 
 ### Week 3 — Customer-data evaluation
 - [ ] Run frozen detector on customer data if available.
