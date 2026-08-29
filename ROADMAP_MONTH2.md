@@ -360,6 +360,24 @@ Week 3 look at whether it's reproducible/explicable at the trajectory
 level. (Also fixed a stale filename reference below: the report is
 `docs/Month2_week2_report_A.md`, not `docs/week2_report_A.md`.)
 
+**Diagnosis (Person N, PR #13, merged 2026-08-29):** root-caused the 5%
+finding above in `docs/seed_61_analysis.md`. Independently reran
+`healthy` under seed 61 and confirmed exactly two anomalous ticks —
+`innovation_norm` 16.05 at t=0.2s (startup convergence transient) and
+16.68 at t=45.0s (an isolated chi-square tail event) — both bit-exact
+against a fresh rerun here. The math checks out too: NIS follows
+$\chi^2_2$, so $P(\text{NIS}\ge15) = e^{-7.5} \approx 0.055\%$ per
+update, giving a real per-run chance of a spurious crossing (verified:
+0.055%/update, 15.2%/300-update run, ~3.3 expected over the full
+6,000-update benchmark — not a bug, expected statistical behavior of a
+single-tick threshold). Two concrete fixes proposed for A to pick up in
+Week 3: (1) a `warmup_period_s` on `apply_monitor_state()` to suppress
+the t=0.2s convergence-transient class specifically, and (2) an M-of-N
+consecutive-violation requirement before transitioning state, which
+drops the false-alarm probability to ~3×10⁻⁷ while keeping sub-second
+latency on real persistent faults. Neither is implemented yet — this
+PR is diagnosis only, no code changes to `src/integrity_monitor.py`.
+
 - [x] Run 20 seeds per primary fault — executed across all 7 baseline scenarios (140 runs), 100% detection rate confirmed, precision/recall/delay distributions saved to `reports/week2_multi_seed_20_summary.csv`.
 - [x] Run four multi-fault cases — added and evaluated `mf_dropout_and_imu_drift` (MF-01), `mf_jump_and_delay` (MF-02), `mf_stale_and_gap` (MF-03), and `mf_noise_and_maneuver` (MF-04) in `src/simulator.py`, `src/runner.py`, and `tests/test_multi_fault_scenarios.py`.
 - [x] Measure precision, recall, misses, false alarms, detection delay, recovery delay — full 220-run benchmark package completed across 11 scenarios with comprehensive analysis documented in `docs/Month2_week2_report_A.md` and `reports/week2_multi_seed_20_summary.csv`. See verification note above re: the unmentioned 5% pre-onset false-alarm rate.
