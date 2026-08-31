@@ -24,6 +24,28 @@ GNSS_TIMEOUT_S = 1.0
 TIMING_JITTER_THRESHOLD_S = 0.008  # > 8ms jitter against nominal dt (e.g. 5Hz/200ms)
 TIMING_DELAY_THRESHOLD_S = 0.35    # > 350ms packet inter-arrival latency
 
+# TIMING_JITTER_THRESHOLD_S/TIMING_DELAY_THRESHOLD_S above assume the
+# synthetic simulator's exact, jitter-free GNSS period (5Hz/200ms,
+# ~0 natural jitter). Confirmed 2026-08-31 (Person D + A) against 2 real
+# public PX4 logs that real GPS receivers don't behave that way: median
+# packet jitter measured at 120-150ms (vs. the 8ms fixed threshold) on a
+# receiver publishing at ~1.8Hz / 550-570ms nominal interval (vs. the
+# 350ms fixed delay threshold, itself assuming 5-10Hz per
+# docs/operating_envelope.md). 99.75%/99.92% of real packets failed the
+# fixed thresholds, driving the monitor to DEGRADED for 99.7%/99.9% of
+# two entire real flights despite genuinely healthy NIS at those same
+# GNSS updates (mean 0.13-0.16, well under the ~2.0 expected for a
+# healthy NIS) - a timing-check false alarm, not a real position-quality
+# problem. _resolve_timing_thresholds adapts both thresholds to the
+# stream's own measured behavior once there's enough data to trust the
+# measurement (same reasoning as
+# src/px4_conversion.py's _resolve_attitude_match_tolerance_ns - a
+# small test fixture's one deliberate jitter/gap isn't a cadence
+# measurement, see _MIN_GNSS_SAMPLES_FOR_ADAPTIVE_TIMING).
+_MIN_GNSS_SAMPLES_FOR_ADAPTIVE_TIMING = 20
+_ADAPTIVE_JITTER_MARGIN = 1.5  # margin above measured median jitter
+_ADAPTIVE_DELAY_MARGIN = 1.5   # margin above measured nominal inter-arrival gap
+
 # CUSUM parameters for sub-threshold anomaly accumulation
 CUSUM_KAPPA = 4.0                  # allowance parameter (E[NIS] ~ 2.0 on healthy)
 CUSUM_DEGRADED_THRESHOLD = 20.0    # cumulative threshold for degraded state
@@ -52,6 +74,24 @@ def _has_valid_gnss_fix(t_seconds: float, gnss_df: pd.DataFrame) -> bool:
         return False
 
     return (t_seconds - float(last_valid_time)) <= GNSS_TIMEOUT_S
+
+
+def _resolve_timing_thresholds(pos_diffs: np.ndarray, nominal_dt: float) -> tuple[float, float]:
+    """Derive (jitter_threshold_s, delay_threshold_s) from the GNSS
+    stream's own measured inter-arrival gaps, falling back to the fixed
+    TIMING_JITTER_THRESHOLD_S/TIMING_DELAY_THRESHOLD_S defaults when
+    there are too few samples to trust a measured median (a handful of
+    test-fixture samples with one deliberate gap isn't a cadence
+    measurement) - see _MIN_GNSS_SAMPLES_FOR_ADAPTIVE_TIMING and the
+    module-level comment above the constants for why this exists.
+    """
+    if len(pos_diffs) < _MIN_GNSS_SAMPLES_FOR_ADAPTIVE_TIMING:
+        return TIMING_JITTER_THRESHOLD_S, TIMING_DELAY_THRESHOLD_S
+
+    median_jitter = float(np.median(np.abs(pos_diffs - nominal_dt)))
+    jitter_threshold = max(TIMING_JITTER_THRESHOLD_S, median_jitter * _ADAPTIVE_JITTER_MARGIN)
+    delay_threshold = max(TIMING_DELAY_THRESHOLD_S, nominal_dt * _ADAPTIVE_DELAY_MARGIN)
+    return jitter_threshold, delay_threshold
 
 
 def evaluate_state(
@@ -126,6 +166,7 @@ def apply_monitor_state(
             dt_series = np.diff(gnss_times)
             pos_diffs = dt_series[dt_series > 0]
             nominal_dt = float(np.median(pos_diffs)) if len(pos_diffs) > 0 else 0.2
+            jitter_threshold_s, delay_threshold_s = _resolve_timing_thresholds(pos_diffs, nominal_dt)
 
             for i, t_val in enumerate(gnss_times):
                 if i == 0:
@@ -134,8 +175,8 @@ def apply_monitor_state(
                     dt = float(t_val - gnss_times[i - 1])
                     is_ok = (
                         (dt > 0)
-                        and (abs(dt - nominal_dt) <= TIMING_JITTER_THRESHOLD_S)
-                        and (dt <= TIMING_DELAY_THRESHOLD_S)
+                        and (abs(dt - nominal_dt) <= jitter_threshold_s)
+                        and (dt <= delay_threshold_s)
                     )
                     gnss_timing_health[float(t_val)] = is_ok
         elif len(gnss_times) == 1:
