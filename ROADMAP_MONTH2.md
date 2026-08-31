@@ -417,21 +417,57 @@ native spacing, under the fixed floor) — `docs/px4_comparison.md`'s
 SLERP conclusion, explicitly scoped to "the ~4ms native attitude rate
 / 20ms tolerance used here," still stands.
 
-**The finding worth Week 3 attention**, once both bugs were fixed and
-all 5 logs ran end-to-end with proportional row counts: on the 2 real
-"healthy" flights (real hardware, PX4-rated `good`/`great`, 0 logged
-errors/warnings), the detector flags **99.7% and 99.9% of all rows
-`DEGRADED`** — precision against PX4's own status is 2.6% and 93.5%
-respectively on those two. On a third real log with an actual
+**The finding, and its resolution (Person D + A, 2026-08-31):** once
+both ingestion bugs were fixed and all 5 logs ran end-to-end with
+proportional row counts, the 2 real "healthy" flights (real hardware,
+PX4-rated `good`/`great`, 0 logged errors/warnings) showed the detector
+flagging **99.7% and 99.9% of all rows `DEGRADED`**.
+
+Initial hypothesis (recorded here, then disproven — leaving both steps
+visible rather than only the final answer) was that the NIS thresholds
+(15.0/30.0) were tuned against synthetic noise and didn't hold up
+against real sensor noise. **That was wrong.** Measured NIS at the
+actual real GNSS-update rows was genuinely healthy — mean 0.13-0.16,
+well *under* the ~2.0 expected for a healthy chi-square-2 statistic,
+not inflated. The position/velocity fault-detection math was fine the
+whole time.
+
+**Root cause was the GNSS timing-health check**, not NIS:
+`TIMING_JITTER_THRESHOLD_S` (8ms) and `TIMING_DELAY_THRESHOLD_S`
+(350ms) both assumed the synthetic simulator's exact, jitter-free 5Hz
+GNSS period. Real receivers don't behave that way — one of the two
+logs' GPS alternates cleanly between ~400ms/600ms inter-arrival gaps
+(~1.8Hz nominal, not the assumed 5-10Hz), with 99.75%/99.92% of real
+packets failing the fixed thresholds on both logs. Since
+`is_timing_valid` propagates to every IMU-rate row until the next GNSS
+update, that alone drove DEGRADED across nearly the whole flight.
+
+**Fixed**: `src/integrity_monitor.py::_resolve_timing_thresholds` now
+derives both thresholds from each GNSS stream's own measured median
+jitter and nominal inter-arrival gap (same "measured, not assumed"
+pattern as the earlier `_resolve_attitude_match_tolerance_ns` fix),
+falling back to the fixed defaults on small streams. Result: the two
+healthy flights dropped from 99.7%/99.9% DEGRADED to **0.29%/0.06%** —
+resolved, not just reduced. The two logs with actual described
+GPS-fault events now show proportionate fault activity (25-49%
+non-TRUSTED) instead of blanket 85-99% UNTRUSTED. Verified no
+regression: all 11 synthetic scenarios, including the deliberate
+`gnss_timing_jitter_10ms` fault this exact code path is meant to catch,
+detect at identical latency to before. Full suite: 171 passed/1
+skipped.
+
+**Still open, not addressed here**: on the real log with an actual
 pilot-reported GPS fault, agreement with PX4's own status flags is
-67.8% (13.8% precision / 25.2% recall) — weaker than any synthetic
-benchmark result to date. Read: the NIS thresholds (15.0/30.0) were
-tuned exclusively against synthetic noise and hold up poorly against
-real sensor noise — a real, more severe version of the 5%
-synthetic-seed false-alarm finding from Week 2. Not a code bug, not
-fixed here — a genuine calibration gap for A's frozen-detector
-evaluation to address once real data (customer or this public batch)
-is actually run through Week 3's checklist below.
+67.8% (13.8% precision / 25.2% recall) — confirmed unchanged after this
+fix (that log's GPS timing was already within the old fixed thresholds
+most of the time, and its dense ~202Hz `vehicle_attitude` stream was
+never affected by the earlier attitude-tolerance fix either — its
+weaker-than-synthetic numbers are a genuine, real detection-quality
+gap, not a timing-check or ingestion artifact). Worth comparing against
+synthetic benchmark precision/recall once Week 3 actually runs the
+checklist below. The 5% synthetic-seed false-alarm finding from Week 2
+(seed 61/45, PR #13) is a separate, smaller, already-diagnosed issue —
+not the same mechanism as this one.
 
 - [ ] Run frozen detector on customer data if available.
 - [ ] Label anomalies.
