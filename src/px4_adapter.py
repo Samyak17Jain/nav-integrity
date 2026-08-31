@@ -101,6 +101,31 @@ def load_imu_samples(ulog, topic: str = IMU_TOPIC, instance: int = 0) -> list[Im
     return samples
 
 
+_GPS_POSITION_SCALE = 1e-7  # legacy vehicle_gps_position schema: lat/lon are int32, scaled by 1e7
+
+
+def _extract_lat_lon_deg(data, i: int) -> tuple[float, float]:
+    """Return (latitude_deg, longitude_deg) from a vehicle_gps_position row,
+    handling both PX4 schema variants seen in the wild.
+
+    Newer PX4 builds publish latitude_deg/longitude_deg directly as plain
+    float degrees. Most real-world fleets (including logs as recent as
+    2025-09) still publish the legacy lat/lon int32 fields, scaled by 1e7
+    - docs/px4_measured_topics.md flagged this exact risk ("confirm this
+    holds across PX4 versions before hardcoding") without ever checking it;
+    4 of 5 real public PX4 logs pulled 2026-08-31 used the legacy schema
+    and would otherwise KeyError here.
+    """
+    if "latitude_deg" in data:
+        return float(data["latitude_deg"][i]), float(data["longitude_deg"][i])
+    if "lat" in data:
+        return float(data["lat"][i]) * _GPS_POSITION_SCALE, float(data["lon"][i]) * _GPS_POSITION_SCALE
+    raise KeyError(
+        "vehicle_gps_position dataset has neither 'latitude_deg'/'longitude_deg' "
+        "nor 'lat'/'lon' fields - unrecognized PX4 GPS schema variant"
+    )
+
+
 def load_gnss_samples(ulog, topic: str = GNSS_TOPIC, instance: int = 0) -> list[GnssSample]:
     """Extract GnssSample records from a PX4 ULog's vehicle_gps_position topic."""
     dataset = _find_dataset(ulog, topic, instance)
@@ -111,11 +136,12 @@ def load_gnss_samples(ulog, topic: str = GNSS_TOPIC, instance: int = 0) -> list[
     n = len(data["timestamp"])
     samples = []
     for i in range(n):
+        latitude_deg, longitude_deg = _extract_lat_lon_deg(data, i)
         samples.append(
             GnssSample(
                 timestamp_ns=_timestamp_ns(data["timestamp"][i]),
-                latitude_deg=float(data["latitude_deg"][i]),
-                longitude_deg=float(data["longitude_deg"][i]),
+                latitude_deg=latitude_deg,
+                longitude_deg=longitude_deg,
                 position_ne_m=None,  # geodetic conversion happens in the second stage
                 velocity_ne_mps=(
                     float(data["vel_n_m_s"][i]),

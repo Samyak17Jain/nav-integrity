@@ -109,6 +109,25 @@ _DEFAULT_ATTITUDE_MATCH_TOLERANCE_NS = 20_000_000  # 20ms; attitude publishes ~2
 _QUATERNION_COLUMNS = ["timestamp_ns", "qw", "qx", "qy", "qz"]
 _SLERP_LINEAR_THRESHOLD = 0.9995  # dot product above which slerp falls back to lerp+normalize
 
+# The bracket match in _interpolate_quaternion requires BOTH neighboring
+# attitude samples to independently fall within tolerance_ns - so full
+# coverage of a normal-cadence gap needs tolerance_ns >= the gap itself,
+# not just half of it (worst case is the interval's midpoint, where each
+# side is exactly half the gap). _DEFAULT_ATTITUDE_MATCH_TOLERANCE_NS
+# alone assumes ~4ms spacing (SITL-typical); confirmed 2026-08-31 (Person
+# D) against 5 real public PX4 logs that 4 of 5 publish vehicle_attitude
+# at only ~20-31Hz (32-50ms spacing) - with the fixed 20ms tolerance, the
+# two-sided condition becomes mathematically unsatisfiable for >99.9% of
+# samples on those logs (measured directly), silently collapsing a
+# multi-thousand-row real flight down to single-digit usable rows with no
+# error raised. _resolve_attitude_match_tolerance_ns adapts the tolerance
+# to the attitude stream's own measured spacing when there's enough data
+# to trust the measurement (below _MIN_ATTITUDE_SAMPLES_FOR_ADAPTIVE_TOLERANCE
+# it's just as likely to be measuring a test fixture's one deliberate gap
+# as a real cadence, so it falls back to the fixed default instead).
+_MIN_ATTITUDE_SAMPLES_FOR_ADAPTIVE_TOLERANCE = 10
+_ADAPTIVE_TOLERANCE_SPACING_MULTIPLIER = 1.5  # margin above median for normal publish jitter
+
 
 def _slerp(q0: np.ndarray, q1: np.ndarray, frac: float) -> np.ndarray:
     """Spherical linear interpolation between two unit quaternions
@@ -135,10 +154,29 @@ def _slerp(q0: np.ndarray, q1: np.ndarray, frac: float) -> np.ndarray:
     return q0 * math.cos(theta) + q_perp * math.sin(theta)
 
 
+def _resolve_attitude_match_tolerance_ns(attitude_df: pd.DataFrame) -> int:
+    """Derive the attitude bracket-match tolerance from the stream's own
+    measured sample spacing (median), so it adapts to whatever rate the
+    source actually publishes at instead of assuming SITL-typical ~4ms
+    spacing. Falls back to _DEFAULT_ATTITUDE_MATCH_TOLERANCE_NS when
+    there are too few samples to trust a measured median (a 2-3 sample
+    test fixture's one deliberate gap isn't a cadence measurement) - see
+    _MIN_ATTITUDE_SAMPLES_FOR_ADAPTIVE_TOLERANCE.
+    """
+    if len(attitude_df) < _MIN_ATTITUDE_SAMPLES_FOR_ADAPTIVE_TOLERANCE:
+        return _DEFAULT_ATTITUDE_MATCH_TOLERANCE_NS
+    sorted_ts = np.sort(attitude_df["timestamp_ns"].to_numpy())
+    median_spacing_ns = float(np.median(np.diff(sorted_ts)))
+    return int(max(
+        _DEFAULT_ATTITUDE_MATCH_TOLERANCE_NS,
+        median_spacing_ns * _ADAPTIVE_TOLERANCE_SPACING_MULTIPLIER,
+    ))
+
+
 def _interpolate_quaternion(
     timestamps_ns: list[int],
     attitude_df: pd.DataFrame,
-    tolerance_ns: int = _DEFAULT_ATTITUDE_MATCH_TOLERANCE_NS,
+    tolerance_ns: int | None = None,
 ) -> np.ndarray:
     """SLERP-interpolate attitude_df's quaternion (qw, qx, qy, qz) onto
     each IMU timestamp, using the two bracketing attitude samples
@@ -153,7 +191,15 @@ def _interpolate_quaternion(
     single nearest sample at the range's edge - is farther than
     tolerance_ns away, rather than interpolating across (or matching
     across) a real gap in the attitude stream.
+
+    tolerance_ns=None (default) resolves via
+    _resolve_attitude_match_tolerance_ns - pass an explicit value only
+    to override that measurement (e.g. in a test exercising the
+    tolerance boundary directly).
     """
+    if tolerance_ns is None:
+        tolerance_ns = _resolve_attitude_match_tolerance_ns(attitude_df)
+
     att_ts_sorted_order = np.argsort(attitude_df["timestamp_ns"].to_numpy())
     att_ts = attitude_df["timestamp_ns"].to_numpy()[att_ts_sorted_order]
     att_q = attitude_df[["qw", "qx", "qy", "qz"]].to_numpy()[att_ts_sorted_order]

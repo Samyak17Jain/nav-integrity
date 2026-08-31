@@ -110,8 +110,14 @@ Confirmed from real data:
   richer than the current contract anticipated; worth considering for
   future integrity-monitor input once the basic pipeline is proven.
 - `latitude_deg`/`longitude_deg` are plain degrees (not scaled
-  integers) - simpler than some PX4 message versions that use 1e7-scaled
-  ints; confirm this holds across PX4 versions before hardcoding.
+  integers) on newer PX4 builds. **This does not hold across PX4
+  versions** - confirmed 2026-08-31 (Person D) against 5 real public
+  PX4 logs pulled from `logs.px4.io`: 4 of 5, including one from
+  2025-09, publish the legacy `lat`/`lon` int32 fields (scaled ×1e7)
+  instead. `src/px4_adapter.py::load_gnss_samples()` now detects and
+  handles both variants - previously this was a hardcoded assumption
+  that would `KeyError` on the legacy schema, which is what most
+  real-world PX4 fleets still run, not just old ones.
 
 ### Mapping to `interfaces.py::GnssSample`
 

@@ -238,6 +238,49 @@ def test_convert_imu_samples_drops_samples_with_no_attitude_within_tolerance():
     assert result == []
 
 
+def test_convert_imu_samples_adaptive_tolerance_rescues_real_world_spacing():
+    """Real hardware commonly publishes vehicle_attitude at ~20Hz (50ms
+    spacing), not the ~4ms SITL-typical spacing the fixed 20ms default
+    tolerance assumes - confirmed 2026-08-31 against 5 real public PX4
+    logs, 4 of which hit this exact case. A sample at the midpoint of a
+    50ms-spaced bracket (25ms from each side) would be dropped under the
+    old fixed 20ms tolerance; with >= 10 attitude samples to measure a
+    real median spacing from, the adaptive tolerance should widen enough
+    to keep it instead."""
+    t0 = 1_000_000_000
+    # 20 samples, 50ms apart, all yaw=0 (identity rotation) - enough
+    # samples for _resolve_attitude_match_tolerance_ns to trust the
+    # measured median instead of falling back to the fixed default.
+    attitude = _attitude_df([(t0 + i * 50_000_000, 0.0, 0.0, 0.0) for i in range(20)])
+    midpoint_t = t0 + 225_000_000  # 25ms from both the 200ms and 250ms samples
+    samples = [_imu(midpoint_t, ax=0.5, ay=-0.3)]
+
+    result = convert_imu_samples(samples, t0_ns=midpoint_t, attitude_df=attitude)
+
+    assert len(result) == 1  # would be [] under the old fixed 20ms tolerance
+    assert result[0].ax == pytest.approx(0.5, abs=1e-9)  # yaw=0 -> identity rotation
+    assert result[0].ay == pytest.approx(-0.3, abs=1e-9)
+
+
+def test_convert_imu_samples_adaptive_tolerance_still_drops_a_real_gap():
+    """The adaptive tolerance must not become so loose it interpolates
+    across a genuine stall in the attitude stream - it should stay
+    anchored to the measured *normal* cadence (~50ms here), not the
+    anomalous one-off gap (500ms)."""
+    t0 = 1_000_000_000
+    normal_samples = [(t0 + i * 50_000_000, 0.0, 0.0, 0.0) for i in range(20)]
+    last_normal_t = normal_samples[-1][0]
+    stalled_sample = (last_normal_t + 500_000_000, 0.0, 0.0, 0.0)  # a real 500ms stall
+    attitude = _attitude_df(normal_samples + [stalled_sample])
+
+    midpoint_of_stall_t = last_normal_t + 250_000_000  # 250ms from both sides
+    samples = [_imu(midpoint_of_stall_t)]
+
+    result = convert_imu_samples(samples, t0_ns=midpoint_of_stall_t, attitude_df=attitude)
+
+    assert result == []
+
+
 def test_convert_imu_samples_raises_on_empty_attitude_df():
     t0 = 0
     samples = [_imu(t0)]

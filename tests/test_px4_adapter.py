@@ -67,6 +67,25 @@ def _make_gps_dataset(instance=0):
     return _FakeDataset(GNSS_TOPIC, instance, data)
 
 
+def _make_gps_dataset_legacy_schema(instance=0):
+    # Legacy vehicle_gps_position schema: lat/lon as int32, scaled by 1e7,
+    # rather than the newer latitude_deg/longitude_deg float fields. Seen in
+    # 4 of 5 real public PX4 logs pulled 2026-08-31, including one from
+    # 2025-09 - not just an old-firmware quirk.
+    data = {
+        "timestamp": [6768000, 6800000],
+        "lat": [473979709, 473979709],
+        "lon": [85461637, 85461637],
+        "vel_n_m_s": [-0.0043, -0.0076],
+        "vel_e_m_s": [0.0038, 0.0038],
+        "fix_type": [3, 3],
+        "satellites_used": [10, 10],
+        "hdop": [0.7, 0.7],
+        "vdop": [1.1, 1.1],
+    }
+    return _FakeDataset(GNSS_TOPIC, instance, data)
+
+
 def _make_attitude_dataset(instance=0):
     # Three yaw angles via their quaternions (w, x, y, z), x=y=0 (no
     # roll/pitch): 0deg, +90deg, 180deg, matching
@@ -170,6 +189,19 @@ def test_load_gnss_samples_maps_fields_and_converts_timestamp():
     assert first.vdop == 1.1
     assert first.position_ne_m is None  # geodetic conversion is a separate stage
     assert first.source_topic == GNSS_TOPIC
+
+
+def test_load_gnss_samples_handles_legacy_lat_lon_int32_schema():
+    ulog = _FakeULog([_make_gps_dataset_legacy_schema()])
+
+    samples = load_gnss_samples(ulog)
+
+    assert len(samples) == 2
+    first = samples[0]
+    assert first.latitude_deg == pytest.approx(47.3979709)
+    assert first.longitude_deg == pytest.approx(8.5461637)
+    assert first.velocity_ne_mps == (-0.0043, 0.0038)
+    assert first.fix_type == 3
 
 
 def test_load_imu_samples_missing_topic_returns_empty_list():
