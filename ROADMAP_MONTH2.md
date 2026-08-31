@@ -203,6 +203,13 @@ introductions to technical decision-makers.
 - [ ] Identify technical and budget owners.
 - [ ] Send follow-ups within 24 hours.
 
+**Data-pipeline work alongside outreach (2026-08-31):** pulled and
+vetted 5 real public PX4 logs to unblock the real-log path ahead of
+customer data — found and fixed two ingestion bugs in the process, and
+surfaced a real threshold-calibration gap. Full detail under Person
+A's Week 3 section below (customer-data evaluation is A's lane; this
+was independent public data, not a customer log).
+
 ### Week 3 — Customer-specific evaluation
 - [ ] Conduct demos.
 - [ ] Draft design-partner agreement.
@@ -383,6 +390,49 @@ PR is diagnosis only, no code changes to `src/integrity_monitor.py`.
 - [x] Measure precision, recall, misses, false alarms, detection delay, recovery delay — full 220-run benchmark package completed across 11 scenarios with comprehensive analysis documented in `docs/Month2_week2_report_A.md` and `reports/week2_multi_seed_20_summary.csv`. See verification note above re: the unmentioned 5% pre-onset false-alarm rate.
 
 ### Week 3 — Customer-data evaluation
+
+**Pre-Week 3 note (Person D, 2026-08-31):** while customer logs are
+still pending, pulled 5 real public PX4 logs from `logs.px4.io`
+(CC-BY 4.0 — searched and filtered from the full 455K-log public
+database, not hand-picked from a small sample) to sanity-check the
+real-log ingestion path independently, ahead of needing it for actual
+customer data. Files in `datasets/real/px4_public/` (gitignored, same
+as all `.ulg` per repo convention).
+
+**Two real ingestion bugs found and fixed** (`bd1bd15`, full detail in
+the commit message): `src/px4_adapter.py::load_gnss_samples` only
+handled the newer PX4 GNSS schema (`latitude_deg`/`longitude_deg`) and
+`KeyError`'d on the legacy `lat`/`lon` int32 schema that 4 of 5 real
+logs (including one from 2025-09) actually use — fixed, now handles
+both. Worse: `src/px4_conversion.py`'s attitude-quaternion bracket
+match used a fixed 20ms tolerance tuned for ~4ms SITL-typical
+`vehicle_attitude` spacing; real hardware commonly publishes at only
+~20-31Hz (32-50ms spacing), making the two-sided match mathematically
+unsatisfiable for gaps > 40ms — **silently dropped 99.9%+ of IMU
+samples with no error**, collapsing two logs to 6-9 usable rows out of
+tens of thousands. Fixed to derive the tolerance from the log's own
+measured attitude spacing instead of a fixed constant.
+`run_01.ulg`-class SITL sources are unaffected (already at ~4ms
+native spacing, under the fixed floor) — `docs/px4_comparison.md`'s
+SLERP conclusion, explicitly scoped to "the ~4ms native attitude rate
+/ 20ms tolerance used here," still stands.
+
+**The finding worth Week 3 attention**, once both bugs were fixed and
+all 5 logs ran end-to-end with proportional row counts: on the 2 real
+"healthy" flights (real hardware, PX4-rated `good`/`great`, 0 logged
+errors/warnings), the detector flags **99.7% and 99.9% of all rows
+`DEGRADED`** — precision against PX4's own status is 2.6% and 93.5%
+respectively on those two. On a third real log with an actual
+pilot-reported GPS fault, agreement with PX4's own status flags is
+67.8% (13.8% precision / 25.2% recall) — weaker than any synthetic
+benchmark result to date. Read: the NIS thresholds (15.0/30.0) were
+tuned exclusively against synthetic noise and hold up poorly against
+real sensor noise — a real, more severe version of the 5%
+synthetic-seed false-alarm finding from Week 2. Not a code bug, not
+fixed here — a genuine calibration gap for A's frozen-detector
+evaluation to address once real data (customer or this public batch)
+is actually run through Week 3's checklist below.
+
 - [ ] Run frozen detector on customer data if available.
 - [ ] Label anomalies.
 - [ ] Compare customer failure cases with existing scenarios.
