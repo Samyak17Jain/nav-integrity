@@ -469,6 +469,44 @@ checklist below. The 5% synthetic-seed false-alarm finding from Week 2
 (seed 61/45, PR #13) is a separate, smaller, already-diagnosed issue —
 not the same mechanism as this one.
 
+**Second validation round (Person D, 2026-09-01):** pulled 3 more real
+public PX4 logs, deliberately chosen to stress the fix's edges rather
+than repeat easy cases: a non-Quadrotor airframe (Hexarotor,
+untested until now), a real log with a different fault type ("multiple
+EKF failures," not GPS), and a second healthy control on older
+hardware (PX4_FMU_V3). 2 of 3 ran cleanly; the third failed for a
+legitimate, pre-existing reason, not a new bug:
+
+- **Hexarotor (CUAV X7 Pro)**: `run_experiment_from_ulog` correctly
+  refused to score it — PX4's own `vehicle_local_position.xy_valid` is
+  `False` for all 3270 rows of the entire flight, despite the log
+  having a real 3D GPS fix (3182 GPS samples, `fix_type` up to 3). This
+  is the existing `reference_require_valid` safety guard working as
+  designed (see its docstring), not a pipeline defect — this specific
+  flight's own PX4 estimator never validated its position, for reasons
+  intrinsic to that flight/rig, so there's no usable ground truth to
+  score against. First real confirmation that guard fires correctly
+  outside its own test suite.
+- **QAV250, "multiple EKF failures"**: ran cleanly, 30.3% `DEGRADED` —
+  proportionate to the pilot's own note, not a blanket wall. Agreement
+  with PX4's own status: 62.9% (11.9% precision / 26.6% recall). This
+  is now a **third** independent real log landing in the
+  same 60-68% agreement / 12-26% precision-recall band as the FDNY log
+  (67.8% / 13.8% / 25.2%) — real-world detection precision/recall
+  being substantially weaker than synthetic benchmarks is looking like
+  a consistent pattern, not one unlucky log. Strengthens the case for
+  addressing it in Week 3, not a one-off.
+- **PX4_FMU_V3 healthy control**: 95.5% `TRUSTED`, 4.5% `DEGRADED` —
+  diagnosed, not left as a loose end: measured median GPS jitter here
+  is genuinely tiny (1.9ms, keeping the adaptive threshold at the fixed
+  8ms floor, not loosened), but a real minority of gaps (~17%) reach up
+  to 2 seconds at p99 — a real, if minor, GPS irregularity that PX4's
+  own status doesn't flag (`reference_positive=0`) but our monitor
+  does. Read as the fix correctly discriminating a genuine minority
+  anomaly from the majority's normal behavior, not a residual bug -
+  the fix isn't just "loosen everything," it stays tight when a
+  receiver's actual normal jitter is tight.
+
 - [ ] Run frozen detector on customer data if available.
 - [ ] Label anomalies.
 - [ ] Compare customer failure cases with existing scenarios.
