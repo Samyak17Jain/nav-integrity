@@ -11,6 +11,63 @@ section for the workflow.
 
 ---
 
+## Current status (Person D, 2026-09-01)
+
+One week into Month 2. Read this section first — it's the fast path to
+"where do things actually stand," the per-person sections below carry
+the full history and verification detail.
+
+**A — furthest along, needs redirecting, not more Week 1/2 work.**
+Week 1 and Week 2 both complete and independently verified clean (after
+real corrections in Week 1). Was about to sit idle waiting on
+Week 3's "customer data if available" gate — except real data already
+exists: 8 real public PX4 logs, pulled and vetted, sitting in
+`datasets/real/px4_public/`. **Concrete next steps, in priority order:**
+1. Implement the two fixes N already designed for the seed-61 false-alarm finding (`docs/seed_61_analysis.md`) — `warmup_period_s` and M-of-N consecutive-violation gating. Diagnosis is done; only the code isn't written.
+2. Run the frozen detector against the 8 real public logs (Week 3's own checklist below, just not gated on a customer anymore).
+3. **The highest-value item**: real-world detection precision/recall (11.9-13.8% / 25.2-26.6%, 60-68% agreement with PX4's own status) is confirmed weak across 3 independent real logs now — not one unlucky case. This is the gap between what the demo claims and what real data shows. Understanding and narrowing it is more valuable this week than anything else on A's list.
+
+**N — Week 1 nearly done, Week 2 can start today, not blocked on a customer.**
+"Join customer calls" is the one open Week 1 item, and it's gated on
+D's outreach producing calls, not on N. Separately, N already did real
+Week-2-shaped work early — diagnosing the seed-61 finding (PR #13,
+merged) — before Week 2 formally started. **Next**: Week 2's "review
+external logs" doesn't need to wait for a customer log anymore either
+— the 8 real public logs are sitting there uncharacterized from a
+navigation-scope perspective (frame/units/timestamp/provenance checks,
+per N's own Week 2 checklist). N is the right person to run that
+review now, in parallel with A's detection-quality work above — same
+data, different lens (N: is the data itself trustworthy and in-scope;
+A: is the detector's output trustworthy).
+
+**D — tracker built but not reflected in the checkboxes; real technical
+contribution happened alongside outreach.** The Week 1 tracker item was
+still unchecked despite `PX4_Outreach_Tracker_1.xlsx` existing as a
+real 72-row tracker with segment, evidence-tier, contact, and
+status/follow-up columns — corrected below. **Open question, not yet
+answered here**: has outreach actually been sent yet? The tracker and
+the email template (`docs/outreach_email_template.md`) are both built;
+whether messages have gone out is D's own status to fill in, not
+something inferred from repo state. Also: the real-log pipeline work
+this week (3 bugs found and fixed, 8 logs validated) was unplanned but
+turned out to be real, valuable technical work — it unblocked A's and
+N's Week 3/Week 2 items independent of the customer timeline, which is
+exactly the kind of "data pipeline and pilot coordination" secondary
+focus D's row in the Final Allocation table already describes.
+
+**H — structurally blocked, not behind on effort. Needs a decision,
+not another status check.** Zero Week 1/Week 2 items done, one week+
+into Month 2, same blocker as Month 1: no HDL simulator available in
+this environment. Repeating "still blocked" every week without a
+decision isn't a plan. **This needs an actual decision this week**:
+either get H simulator access (their own machine, a cloud EDA tool, a
+free/open simulator like Verilator or Icarus if the testbench doesn't
+need a commercial one specifically) or explicitly timebox/descope H's
+Month 2 RTL output until access exists, so a real month doesn't pass
+with nothing to show for a fixable blocker.
+
+---
+
 ## Three parallel tracks
 
 1. **Product hardening** — H and A.
@@ -61,6 +118,14 @@ Python reference
 ```
 
 ### Week 1 — Freeze interfaces
+
+**Status (Person D, 2026-09-01):** zero items below done, one week+
+into Month 2 — see "Current status" at the top of this file. This is
+still the same environment blocker from Month 1 (no HDL simulator
+available), not a new problem, but it needs an actual decision this
+week (simulator access, or an explicit timebox/descope) rather than
+carrying forward unchanged again.
+
 - [ ] Fix and run the RTL testbench.
 - [ ] Confirm state-machine timing (resolve the suspected one-cycle lag).
 - [ ] Define the RTL input/output contract.
@@ -147,7 +212,18 @@ derive these from the real state-transition data; also fixed a
 - [x] Define the exact operating envelope — `docs/operating_envelope.md`. GNSS-timing bounds (§4) are real, active thresholds. Attitude/rate/velocity bounds (§§1–3) are analytically reasoned but not currently enforced by any code — corrected from "resolved" framing to "recommended, not yet enforced."
 
 ### Week 2 — External data review
-- [ ] Review external logs if received.
+
+**Reframed (Person D, 2026-09-01):** this no longer needs to wait on a
+customer log. 8 real public PX4 logs are already pulled, vetted for
+schema/topic compatibility, and sitting in `datasets/real/px4_public/`
+(see A's Week 3 section for the ingestion-bug history and current
+detection-quality findings on them). N's lens on the same data is
+different from A's: not "does the detector call faults correctly" but
+"is this data itself trustworthy and in-scope" — frame conventions,
+units, timestamp sanity, sensor provenance, whether each log's flight
+profile is even a fair test of the 2D estimator's operating envelope.
+
+- [ ] Review external logs if received. — **can start now**: review the 8 real public logs in `datasets/real/px4_public/`, not gated on a customer log arriving first.
 - [ ] Check frame, units, timestamps, and data provenance.
 - [ ] Do not tune until data is understood.
 
@@ -189,12 +265,10 @@ platform access, defined problem statements, pilot commitments,
 introductions to technical decision-makers.
 
 ### Week 1 — Start outreach
-- [ ] Send at least 20 targeted messages.
-- [ ] Schedule 5 calls.
-- [ ] Prepare customer tracker. — 70-person target list compiled
-      2026-08-27, mailing about to start; tracker (status/follow-up
-      tracking, not just the list) still to build.
-- [ ] Create one-page product brief.
+- [ ] Send at least 20 targeted messages. — **status unconfirmed**: template ready (`docs/outreach_email_template.md`), tracker ready, actual sends not verified here — D to update.
+- [ ] Schedule 5 calls. — depends on the above.
+- [x] Prepare customer tracker. — `PX4_Outreach_Tracker_1.xlsx`: 72 organizations across 6 segments, split N(1-25)/D(26-50)/A(51-61)/H(62-72), with `Evidence`/`Contact`/`Status`/`How Contacted`/`Contact Date`/`Follow-up Date` columns — real status/follow-up tracking, not just a list. Uniform outreach template built alongside it (`docs/outreach_email_template.md`, tiered by PX4/ArduPilot evidence confidence).
+- [ ] Create one-page product brief. — still open; no deck/brief exists in `docs/` yet.
 
 ### Week 2 — First calls
 - [ ] Conduct 3–5 calls.
@@ -507,10 +581,12 @@ legitimate, pre-existing reason, not a new bug:
   the fix isn't just "loosen everything," it stays tight when a
   receiver's actual normal jitter is tight.
 
-- [ ] Run frozen detector on customer data if available.
+- [ ] Run frozen detector on customer data if available. — **already unblocked**: 8 real public logs in `datasets/real/px4_public/` don't require waiting on a customer.
 - [ ] Label anomalies.
 - [ ] Compare customer failure cases with existing scenarios.
 - [ ] Identify the smallest required improvement.
+- [ ] **New, concrete (Person D, 2026-09-01)**: implement `warmup_period_s` and M-of-N consecutive-violation gating per `docs/seed_61_analysis.md`'s already-completed diagnosis — closes the Week 2 5% synthetic false-alarm finding.
+- [ ] **New, concrete**: investigate the real-world precision/recall gap — 11.9-13.8% precision / 25.2-26.6% recall / 60-68% agreement with PX4's own status, confirmed across 3 independent real logs (FDNY, cubeorange gps-fail, QAV250 "multiple EKF failures"), versus ~100% detection on synthetic scenarios. This is the single most important open number in the project right now — it's the gap between what the demo claims and what real data shows.
 
 ### Week 4 — Freeze and report
 - [ ] Freeze the integrity-monitor report.
