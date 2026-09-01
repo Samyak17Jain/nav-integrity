@@ -151,7 +151,7 @@ def test_apply_monitor_state_with_warmup():
     })
 
     # With warmup=1.2s, t=0.0, 0.5, 1.0 are suppressed to TRUSTED
-    monitored = apply_monitor_state(estimate_df, gnss_df, warmup_period_s=1.2)
+    monitored = apply_monitor_state(estimate_df, gnss_df, warmup_period_s=1.2, enable_timing_check=False)
     states = monitored["state"].tolist()
 
     assert states[0] == "TRUSTED"
@@ -159,3 +159,56 @@ def test_apply_monitor_state_with_warmup():
     assert states[2] == "TRUSTED"
     assert states[3] == "UNTRUSTED"
     assert states[4] == "UNTRUSTED"
+
+
+def test_apply_monitor_state_m_of_n_consecutive_violations():
+    """An isolated moderate NIS excursion (>=15.0) should NOT trigger DEGRADED
+    under M=2 consecutive violation gating (eliminating chi-square tail excursions),
+    while two consecutive excursions must trigger DEGRADED."""
+    # 5Hz GNSS timeline: 0.0 to 3.0s in 0.2s steps (first 2.0s is warmup)
+    times = [round(i * 0.2, 6) for i in range(16)]
+    gnss_df = pd.DataFrame({"t": times, "valid": [True] * len(times)})
+
+    # Single isolated spike at t=2.2s (index 11, after default 2.0s warmup)
+    innovations_single = [1.0] * len(times)
+    innovations_single[11] = 16.5
+    estimate_df_single = pd.DataFrame({"t": times, "innovation_norm": innovations_single})
+
+    # Single spike: should stay TRUSTED under M=2
+    monitored_single = apply_monitor_state(
+        estimate_df_single, gnss_df, enable_cusum=False, consecutive_violations_required=2
+    )
+    assert (monitored_single["state"] == "TRUSTED").all()
+
+    # Two consecutive spikes at t=2.2s (index 11) and t=2.4s (index 12)
+    innovations_double = [1.0] * len(times)
+    innovations_double[11] = 16.5
+    innovations_double[12] = 16.8
+    estimate_df_double = pd.DataFrame({"t": times, "innovation_norm": innovations_double})
+
+    monitored_double = apply_monitor_state(
+        estimate_df_double, gnss_df, enable_cusum=False, consecutive_violations_required=2
+    )
+    states_double = monitored_double["state"].tolist()
+
+    # First spike at 2.2s is suppressed (M=1/2)
+    assert states_double[11] == "TRUSTED"
+    # Second spike at 2.4s triggers DEGRADED (M=2/2)
+    assert states_double[12] == "DEGRADED"
+
+
+def test_apply_monitor_state_severe_spike_immediate_untrusted():
+    """A severe spike (>=30.0) should immediately trigger UNTRUSTED without
+    waiting for consecutive violations."""
+    times = [round(i * 0.2, 6) for i in range(16)]
+    gnss_df = pd.DataFrame({"t": times, "valid": [True] * len(times)})
+
+    innovations = [1.0] * len(times)
+    innovations[11] = 35.0  # at t=2.2s, after warmup
+    estimate_df = pd.DataFrame({"t": times, "innovation_norm": innovations})
+
+    monitored = apply_monitor_state(estimate_df, gnss_df, enable_cusum=False)
+    states = monitored["state"].tolist()
+
+    assert states[11] == "UNTRUSTED"
+

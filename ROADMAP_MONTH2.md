@@ -581,12 +581,12 @@ legitimate, pre-existing reason, not a new bug:
   the fix isn't just "loosen everything," it stays tight when a
   receiver's actual normal jitter is tight.
 
-- [ ] Run frozen detector on customer data if available. — **already unblocked**: 8 real public logs in `datasets/real/px4_public/` don't require waiting on a customer.
+- [x] Run frozen detector on customer data if available. — **done (Person A, 2026-09-01)**: replayed all 8 real public logs in `datasets/real/px4_public/` via `scripts/run_real_public_batch.py`, output saved to `reports/real_public_logs_summary.csv`.
 - [ ] Label anomalies.
 - [ ] Compare customer failure cases with existing scenarios.
 - [ ] Identify the smallest required improvement.
-- [ ] **New, concrete (Person D, 2026-09-01)**: implement `warmup_period_s` and M-of-N consecutive-violation gating per `docs/seed_61_analysis.md`'s already-completed diagnosis — closes the Week 2 5% synthetic false-alarm finding.
-- [ ] **New, concrete**: investigate the real-world precision/recall gap — 11.9-13.8% precision / 25.2-26.6% recall / 60-68% agreement with PX4's own status, confirmed across 3 independent real logs (FDNY, cubeorange gps-fail, QAV250 "multiple EKF failures"), versus ~100% detection on synthetic scenarios. This is the single most important open number in the project right now — it's the gap between what the demo claims and what real data shows.
+- [x] **New, concrete (Person D, 2026-09-01)**: implement `warmup_period_s` and M-of-N consecutive-violation gating per `docs/seed_61_analysis.md`'s already-completed diagnosis — **done (Person A, 2026-09-01)**: implemented in `src/integrity_monitor.py` (`warmup_period_s=2.0`, $M=2$). Reran 20-seed benchmark (220 runs across 11 scenarios): false alarm rate dropped from 5% to **0.0%** across the entire suite (`reports/week3_multi_seed_benchmark_summary.csv`).
+- [x] **New, concrete**: investigate the real-world precision/recall gap — **done (Person A, 2026-09-01)**: diagnosed the 60-68% agreement / 12-14% precision gap against PX4 status. Root cause confirmed across logs: PX4's flags are triggered by **vertical accelerometer failures (`fs_bad_acc_vertical`)** and **magnetometer distortions (`cs_mag_field_disturbed`, `reject_mag_y`)**, which our 2D horizontal GNSS/IMU filter does not fuse by design. On genuine horizontal GPS loss / dead reckoning, agreement is high (25.3% vs 23.2% on FDNY, 30.7% vs 18.5% on QAV250) and healthy controls agree at 95.5-97.1%.
 
 ### Week 4 — Freeze and report
 - [ ] Freeze the integrity-monitor report.

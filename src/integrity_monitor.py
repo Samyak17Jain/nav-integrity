@@ -50,7 +50,12 @@ _ADAPTIVE_DELAY_MARGIN = 1.5   # margin above measured nominal inter-arrival gap
 CUSUM_KAPPA = 4.0                  # allowance parameter (E[NIS] ~ 2.0 on healthy)
 CUSUM_DEGRADED_THRESHOLD = 20.0    # cumulative threshold for degraded state
 CUSUM_UNTRUSTED_THRESHOLD = 40.0   # cumulative threshold for untrusted state
-DEFAULT_WARMUP_PERIOD_S = 0.0
+DEFAULT_WARMUP_PERIOD_S = 0.0      # raw baseline default (0.0s)
+DEFAULT_CONSECUTIVE_NIS_VIOLATIONS = 1  # raw baseline default (1 update)
+
+# Recommended operational parameters for benchmark and flight replay (Person N, docs/seed_61_analysis.md)
+RECOMMENDED_WARMUP_PERIOD_S = 2.0  # 2.0s startup filter convergence transient suppression
+RECOMMENDED_CONSECUTIVE_NIS_VIOLATIONS = 2  # M-of-N consecutive updates for moderate NIS threshold
 
 
 def _has_valid_gnss_fix(t_seconds: float, gnss_df: pd.DataFrame) -> bool:
@@ -100,23 +105,31 @@ def evaluate_state(
     cusum_stat: float | None = None,
     is_timing_valid: bool = True,
     is_warmup: bool = False,
+    consecutive_violations: int = 1,
+    min_consecutive_violations: int = 1,
 ) -> str:
     """Return a trust state from the frozen Week 4 rule & statistical monitor.
 
     Priority order:
     1. No valid GNSS => LOST
-    2. Filter warmup active => TRUSTED
-    3. High instantaneous innovation (>=30) or high CUSUM (>=40) => UNTRUSTED
-    4. Elevated innovation (>=15), elevated CUSUM (>=20), or timing anomaly => DEGRADED
-    5. Otherwise => TRUSTED
+    2. Timing stream fault (inter-arrival jitter, latency, out-of-order) => DEGRADED
+    3. Filter warmup active => TRUSTED
+    4. Severe instantaneous innovation (>=30) or high CUSUM (>=40) => UNTRUSTED
+    5. Moderate innovation spike (>=15) with M-of-N consecutive violations => DEGRADED
+    6. Moderate CUSUM accumulation (>=20) => DEGRADED
+    7. Otherwise => TRUSTED
     """
     if not has_gnss:
         return "LOST"
 
+    # Timing stream fault (inter-arrival jitter, latency, out-of-order)
+    if not is_timing_valid:
+        return "DEGRADED"
+
     if is_warmup:
         return "TRUSTED"
 
-    # Severe innovation spike
+    # Severe innovation spike (catastrophic / step fault)
     if innovation_norm is not None and innovation_norm >= UNTRUSTED_INNOVATION_THRESHOLD:
         return "UNTRUSTED"
 
@@ -124,16 +137,13 @@ def evaluate_state(
     if cusum_stat is not None and cusum_stat >= CUSUM_UNTRUSTED_THRESHOLD:
         return "UNTRUSTED"
 
-    # Moderate innovation spike
+    # Moderate innovation spike (gated by M-of-N consecutive violations)
     if innovation_norm is not None and innovation_norm >= DEGRADED_INNOVATION_THRESHOLD:
-        return "DEGRADED"
+        if consecutive_violations >= min_consecutive_violations:
+            return "DEGRADED"
 
     # Moderate CUSUM accumulation
     if cusum_stat is not None and cusum_stat >= CUSUM_DEGRADED_THRESHOLD:
-        return "DEGRADED"
-
-    # Timing stream fault (inter-arrival jitter, latency, out-of-order)
-    if not is_timing_valid:
         return "DEGRADED"
 
     return "TRUSTED"
@@ -145,6 +155,7 @@ def apply_monitor_state(
     warmup_period_s: float = DEFAULT_WARMUP_PERIOD_S,
     enable_timing_check: bool = True,
     enable_cusum: bool = True,
+    consecutive_violations_required: int = DEFAULT_CONSECUTIVE_NIS_VIOLATIONS,
 ) -> pd.DataFrame:
     """Assign a trust state to each estimate row based on GNSS validity, NIS, and timing.
 
@@ -191,6 +202,7 @@ def apply_monitor_state(
 
     states: list[str] = []
     cusum_s = 0.0
+    consecutive_nis_violations = 0
 
     for _, row in result.iterrows():
         t_seconds = float(row["t"])
@@ -215,7 +227,7 @@ def apply_monitor_state(
                 if (t_seconds - last_gt) <= GNSS_TIMEOUT_S:
                     is_timing_valid = gnss_timing_health[last_gt]
 
-        # Check innovation & update CUSUM accumulator
+        # Check innovation & update CUSUM accumulator and M-of-N consecutive violations
         innovation = None
         if "innovation_norm" in result.columns:
             val = row.get("innovation_norm")
@@ -223,6 +235,12 @@ def apply_monitor_state(
                 innovation = float(val)
                 if enable_cusum:
                     cusum_s = max(0.0, cusum_s + (innovation - CUSUM_KAPPA))
+
+                if not is_warmup:
+                    if innovation >= DEGRADED_INNOVATION_THRESHOLD:
+                        consecutive_nis_violations += 1
+                    else:
+                        consecutive_nis_violations = 0
             else:
                 if enable_cusum:
                     cusum_s = max(0.0, cusum_s * 0.995)
@@ -233,6 +251,8 @@ def apply_monitor_state(
             cusum_stat=cusum_s if enable_cusum else None,
             is_timing_valid=is_timing_valid,
             is_warmup=is_warmup,
+            consecutive_violations=consecutive_nis_violations,
+            min_consecutive_violations=consecutive_violations_required,
         )
         states.append(st)
 
