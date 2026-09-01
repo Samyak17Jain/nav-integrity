@@ -10,8 +10,9 @@ from __future__ import annotations
 import glob
 import os
 import sys
-import pandas as pd
 from typing import Any
+
+import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
