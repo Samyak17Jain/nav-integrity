@@ -5,6 +5,7 @@ __pycache__/
 experiments/*/
 !experiments/*.py
 
+datasets/real/px4_public/
 datasets/sitl/batch_*/
 *.ulg
 
