@@ -17,28 +17,35 @@ One week into Month 2. Read this section first — it's the fast path to
 "where do things actually stand," the per-person sections below carry
 the full history and verification detail.
 
-**A — furthest along, needs redirecting, not more Week 1/2 work.**
-Week 1 and Week 2 both complete and independently verified clean (after
-real corrections in Week 1). Was about to sit idle waiting on
-Week 3's "customer data if available" gate — except real data already
-exists: 8 real public PX4 logs, pulled and vetted, sitting in
-`datasets/real/px4_public/`. **Concrete next steps, in priority order:**
-1. Implement the two fixes N already designed for the seed-61 false-alarm finding (`docs/seed_61_analysis.md`) — `warmup_period_s` and M-of-N consecutive-violation gating. Diagnosis is done; only the code isn't written.
-2. Run the frozen detector against the 8 real public logs (Week 3's own checklist below, just not gated on a customer anymore).
-3. **The highest-value item**: real-world detection precision/recall (11.9-13.8% / 25.2-26.6%, 60-68% agreement with PX4's own status) is confirmed weak across 3 independent real logs now — not one unlucky case. This is the gap between what the demo claims and what real data shows. Understanding and narrowing it is more valuable this week than anything else on A's list.
+**A — Week 3's headline items done, but two things need A's own
+follow-up, not more new work.** Seed-61 fix (`warmup_period_s=2.0`,
+M-of-N=2 gating) and the 8-real-log batch replay are both merged and
+independently verified — 20-seed benchmark reproduced bit-exact
+(0.0% false alarm, 100% detection), and the core scope-mismatch
+diagnosis (PX4's status flags sweep in magnetometer/vertical-accel
+issues our 2D filter never fuses) is real and independently
+corroborated straight from the code and raw log data. **Two things
+need A's direct attention before Week 3 closes out, not before
+starting**:
+1. **A number in the diagnosis didn't reproduce and was corrected on merge**: the claim that our detector "closely tracks" PX4's own horizontal-only fault signal (23.2%/18.5%) measured at 11.0%/7.3% independently — real finding, once corrected: our detector still fires 2.3–4.2× more often than PX4's own horizontal-only signal, a real gap, not close agreement. Worth understanding *why*, not just noting the number.
+2. **An unexplained design change**: `evaluate_state()`'s priority reordering (timing-check now runs before severe-innovation classification) can downgrade a genuinely severe fault to `DEGRADED` on data where GNSS's native rate exceeds the old fixed delay default. Needs A to confirm whether this was intentional.
 
-**N — Week 1 nearly done, Week 2 can start today, not blocked on a customer.**
-"Join customer calls" is the one open Week 1 item, and it's gated on
-D's outreach producing calls, not on N. Separately, N already did real
-Week-2-shaped work early — diagnosing the seed-61 finding (PR #13,
-merged) — before Week 2 formally started. **Next**: Week 2's "review
-external logs" doesn't need to wait for a customer log anymore either
-— the 8 real public logs are sitting there uncharacterized from a
-navigation-scope perspective (frame/units/timestamp/provenance checks,
-per N's own Week 2 checklist). N is the right person to run that
-review now, in parallel with A's detection-quality work above — same
-data, different lens (N: is the data itself trustworthy and in-scope;
-A: is the detector's output trustworthy).
+Then: Week 3's remaining checklist (label anomalies, compare failure
+cases against existing scenarios, identify the smallest required
+improvement) is the natural next step, now informed by a *more precise*
+number (2.3–4.2×, not just "weak") than a week ago.
+
+**N — Week 1 nearly done, Week 2 done and verified, Week 3 is
+genuinely gated on a customer now.** "Join customer calls" remains
+Week 1's one open item, gated on D's outreach producing calls. Week 2
+(external log review across the 8 real public logs) is merged and
+independently verified — every number reproduced exactly on rerun; one
+gap found and fixed on merge (a real `data_integrity_pass` FAIL on the
+hexarotor log was sitting in the CSV but not called out in the prose).
+Unlike Week 2, **Week 3 ("customer-specific report") can't be redirected
+to public data the same way** — it's specifically about a customer's
+operating envelope and needs an actual customer relationship, so N is
+now legitimately waiting on D's outreach track, same as the Week 1 item.
 
 **D — tracker built but not reflected in the checkboxes; real technical
 contribution happened alongside outreach.** The Week 1 tracker item was
@@ -48,12 +55,11 @@ status/follow-up columns — corrected below. **Open question, not yet
 answered here**: has outreach actually been sent yet? The tracker and
 the email template (`docs/outreach_email_template.md`) are both built;
 whether messages have gone out is D's own status to fill in, not
-something inferred from repo state. Also: the real-log pipeline work
-this week (3 bugs found and fixed, 8 logs validated) was unplanned but
-turned out to be real, valuable technical work — it unblocked A's and
-N's Week 3/Week 2 items independent of the customer timeline, which is
-exactly the kind of "data pipeline and pilot coordination" secondary
-focus D's row in the Final Allocation table already describes.
+something inferred from repo state. This is now the actual bottleneck
+for both N's Week 1/3 items and the company's month-end success
+criterion — the technical tracks (A, N's Week 2, the ingestion fixes)
+are now ahead of the customer pipeline feeding them, not the other way
+around.
 
 **H — structurally blocked, not behind on effort. Needs a decision,
 not another status check.** Zero Week 1/Week 2 items done, one week+
