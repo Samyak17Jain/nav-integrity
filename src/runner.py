@@ -19,7 +19,11 @@ import pandas as pd
 from src.benchmark import compute_binary_alert_metrics
 from src.data_io import save_experiment
 from src.ekf import run_estimator
-from src.integrity_monitor import apply_monitor_state
+from src.integrity_monitor import (
+    RECOMMENDED_CONSECUTIVE_NIS_VIOLATIONS,
+    RECOMMENDED_WARMUP_PERIOD_S,
+    apply_monitor_state,
+)
 from src.metrics import compute_error_metrics, plot_experiment
 from src.simulator import SimConfig, run_simulation
 
@@ -333,7 +337,12 @@ def _run_pipeline(
     true_df, imu_df, gnss_df = run_simulation(cfg)
     raw_df = pd.merge(true_df, imu_df, on="t", how="inner")
     estimate_df = run_estimator(imu_df, gnss_df, dt=cfg.dt)
-    estimate_df = apply_monitor_state(estimate_df, gnss_df)
+    estimate_df = apply_monitor_state(
+        estimate_df,
+        gnss_df,
+        warmup_period_s=RECOMMENDED_WARMUP_PERIOD_S,
+        consecutive_violations_required=RECOMMENDED_CONSECUTIVE_NIS_VIOLATIONS,
+    )
     metrics = compute_error_metrics(raw_df, estimate_df)
 
     exp_dir = os.path.join(output_root, experiment_id)
@@ -528,7 +537,12 @@ def run_experiment_from_ulog(
 
     # --- run the real estimator + trust-state machine on real data ---
     estimate_df = run_estimator(imu_df, gnss_df, dt=dt)
-    estimate_df = apply_monitor_state(estimate_df, gnss_df)
+    estimate_df = apply_monitor_state(
+        estimate_df,
+        gnss_df,
+        warmup_period_s=RECOMMENDED_WARMUP_PERIOD_S,
+        consecutive_violations_required=RECOMMENDED_CONSECUTIVE_NIS_VIOLATIONS,
+    )
     px4_status_df = load_estimator_status_flags_df(ulog, t0_ns=t0_ns)
     detector_vs_px4_df, detector_vs_px4_metrics = _compare_detector_to_px4_status(
         estimate_df, px4_status_df,

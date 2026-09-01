@@ -20,7 +20,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.benchmark import compute_detection_metrics, compute_fault_classification_metrics
 from src.ekf import run_estimator
-from src.integrity_monitor import apply_monitor_state
+from src.integrity_monitor import (
+    RECOMMENDED_CONSECUTIVE_NIS_VIOLATIONS,
+    RECOMMENDED_WARMUP_PERIOD_S,
+    apply_monitor_state,
+)
 from src.metrics import compute_error_metrics
 from src.runner import AVAILABLE_SCENARIOS
 from src.simulator import run_simulation
@@ -29,7 +33,8 @@ from src.simulator import run_simulation
 def run_single_seed_scenario(
     scenario_name: str,
     seed: int,
-    warmup_period_s: float = 0.0,
+    warmup_period_s: float = RECOMMENDED_WARMUP_PERIOD_S,
+    consecutive_violations_required: int = RECOMMENDED_CONSECUTIVE_NIS_VIOLATIONS,
 ) -> dict[str, Any]:
     """Run one synthetic scenario simulation and integrity evaluation on a specific seed."""
     scenario = AVAILABLE_SCENARIOS[scenario_name]
@@ -38,7 +43,12 @@ def run_single_seed_scenario(
     true_df, imu_df, gnss_df = run_simulation(cfg)
     raw_df = pd.merge(true_df, imu_df, on="t", how="inner")
     estimate_df = run_estimator(imu_df, gnss_df, dt=cfg.dt)
-    estimate_df = apply_monitor_state(estimate_df, gnss_df, warmup_period_s=warmup_period_s)
+    estimate_df = apply_monitor_state(
+        estimate_df,
+        gnss_df,
+        warmup_period_s=warmup_period_s,
+        consecutive_violations_required=consecutive_violations_required,
+    )
 
     error_metrics = compute_error_metrics(raw_df, estimate_df)
 
@@ -70,7 +80,8 @@ def run_multi_seed_benchmark(
     scenarios: list[str] | None = None,
     num_seeds: int = 10,
     base_seed: int = 42,
-    warmup_period_s: float = 0.0,
+    warmup_period_s: float = RECOMMENDED_WARMUP_PERIOD_S,
+    consecutive_violations_required: int = RECOMMENDED_CONSECUTIVE_NIS_VIOLATIONS,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Execute the multi-seed benchmark across registered scenarios.
 
@@ -83,7 +94,12 @@ def run_multi_seed_benchmark(
     for sc_name in target_scenarios:
         for seed_idx in range(num_seeds):
             seed = base_seed + seed_idx
-            res = run_single_seed_scenario(sc_name, seed, warmup_period_s=warmup_period_s)
+            res = run_single_seed_scenario(
+                sc_name,
+                seed,
+                warmup_period_s=warmup_period_s,
+                consecutive_violations_required=consecutive_violations_required,
+            )
             all_runs.append(res)
 
     runs_df = pd.DataFrame(all_runs)
@@ -145,7 +161,8 @@ def main():
     parser = argparse.ArgumentParser(description="Run multi-seed benchmark across scenarios.")
     parser.add_argument("--num-seeds", type=int, default=10, help="Number of random seeds per scenario (default: 10).")
     parser.add_argument("--base-seed", type=int, default=42, help="Starting seed integer (default: 42).")
-    parser.add_argument("--warmup-s", type=float, default=0.0, help="Warmup duration in seconds.")
+    parser.add_argument("--warmup-s", type=float, default=RECOMMENDED_WARMUP_PERIOD_S, help=f"Warmup duration in seconds (default: {RECOMMENDED_WARMUP_PERIOD_S}).")
+    parser.add_argument("--consecutive-violations", type=int, default=RECOMMENDED_CONSECUTIVE_NIS_VIOLATIONS, help=f"M-of-N consecutive violations (default: {RECOMMENDED_CONSECUTIVE_NIS_VIOLATIONS}).")
     parser.add_argument("--runs-out", default="reports/multi_seed_runs.csv", help="Path to save raw runs CSV.")
     parser.add_argument("--summary-out", default="reports/multi_seed_benchmark_summary.csv", help="Path to save summary CSV.")
     args = parser.parse_args()
@@ -155,6 +172,7 @@ def main():
         num_seeds=args.num_seeds,
         base_seed=args.base_seed,
         warmup_period_s=args.warmup_s,
+        consecutive_violations_required=args.consecutive_violations,
     )
 
     os.makedirs(os.path.dirname(args.runs_out), exist_ok=True)
