@@ -4,6 +4,22 @@
 **Date:** 2026-09-01  
 **Status:** Completed & Verified  
 
+**Integration note (Person D, 2026-09-01):** merged from `origin/person_n`
+after independently rerunning `scripts/review_external_logs.py` against
+the same 8 logs — every number in the table below reproduced exactly.
+One gap found and corrected here, not a fabrication: the script's own
+`data_integrity_pass` check (requires IMU rate > 30Hz plus minimum
+sample counts) correctly flags `hexarotor_cuavx7pro` as **FAIL** — its
+IMU stream runs at only 10Hz, an outlier excluded from every other log
+here (187.5–250Hz) — but that FAIL was sitting in the CSV without being
+called out in this doc's prose or in the table's "Operating Envelope
+Fit" column, which instead only mentioned the (also real, separately
+found) PX4 `xy_valid` reference guard. Both are real, independent
+reasons this log isn't usable; §2's table and §3.B below now say so
+explicitly. Also fixed a `UnicodeEncodeError` crash on the default
+Windows console encoding (same class of bug as the one in N's Week 1
+`customer_demo.py`) — reproduced here when rerunning the script.
+
 ---
 
 ## 1. Overview & Objectives
@@ -28,7 +44,7 @@ Rather than scoring fault-detection algorithms (which is Person A's track), this
 | `healthy_baseline_cuavx7pro` | CUAV X7Pro | 3079 s | `legacy_lat_lon` | 200 Hz (4.5ms) | 1.8 Hz (2.40s) | 14.9° / 25.0° | **IN-SCOPE** (0.7% > 15°) |
 | `healthy_baseline_fmuv3` | PX4 FMU V3 | 442 s | `legacy_lat_lon` | 233 Hz (2.1ms) | 2.0 Hz (0.60s) | 18.3° / 19.4° | **IN-SCOPE** (1.4% > 15°) |
 | `healthy_baseline_fmuv6x` | PX4 FMU V6X | 710 s | `legacy_lat_lon` | 199 Hz (0.5ms) | 1.8 Hz (1.00s) | 13.4° / 33.1° | **IN-SCOPE** (3.0% > 15°) |
-| `hexarotor_cuavx7pro` | CUAV X7Pro | 402 s | `modern_deg` | 10 Hz (133.4ms) | 10.0 Hz (1.00s) | 1.7° / 1.0° | **IN-SCOPE** (PX4 invalid flag guard) |
+| `hexarotor_cuavx7pro` | CUAV X7Pro | 402 s | `modern_deg` | 10 Hz (133.4ms) | 10.0 Hz (1.00s) | 1.7° / 1.0° | **DATA INTEGRITY FAIL** — IMU rate 10Hz (outlier; below the script's own 30Hz minimum) *and* PX4's own `xy_valid` invalid for the whole flight |
 | `multiple_ekf_failures_qav250` | PX4 FMU V6C | 963 s | `modern_deg` | 220 Hz (0.2ms) | 5.0 Hz (0.33s) | 179.5° / 86.5° | **OUT-OF-SCOPE** (37.5% > 15°, Aerobatic) |
 
 ---
@@ -40,7 +56,7 @@ Rather than scoring fault-detection algorithms (which is Person A's track), this
 - **Reference Origin:** Local origin ($x_0, y_0$) established at the first valid GNSS sample per flight correctly maintains single-precision floating-point stability across trajectories spanning up to 7.8 km.
 
 ### B. Timing & Rate Characteristics
-- **IMU Rate Diversity:** Real hardware IMU publishing rates vary between 187.5 Hz and 250.0 Hz (compared to synthetic 50 Hz).
+- **IMU Rate Diversity:** Real hardware IMU publishing rates vary between 187.5 Hz and 250.0 Hz (compared to synthetic 50 Hz) — with one outlier: `hexarotor_cuavx7pro` publishes at only 10Hz, which is what fails the script's own `data_integrity_pass` check (requires >30Hz). This log should not be used for detector evaluation for this reason alone, independent of the PX4 `xy_valid` guard finding.
 - **GNSS Rate Jitter & Gaps:** GNSS update rates on real hardware are non-uniform:
   - High-rate receivers (CubeOrange, EchoPilot): 8–10 Hz with low jitter (<10ms).
   - Standard receivers (FMUv3, FMUv6X, CUAV X7Pro): 1.76–2.00 Hz with inter-arrival jitter up to 120ms and normal baseline gaps up to 2.40s.

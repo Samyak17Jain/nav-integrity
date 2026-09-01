@@ -181,6 +181,17 @@ def analyze_log(log_path: str) -> dict:
 
 
 def main():
+    # The report table uses an emoji marker (see below). The default
+    # Windows console codepage (cp1252) can't encode it and raises
+    # UnicodeEncodeError mid-run; force UTF-8 stdout/stderr so this
+    # doesn't crash on a Windows machine (same fix as scripts/customer_demo.py).
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            try:
+                _stream.reconfigure(encoding="utf-8")
+            except (ValueError, OSError):
+                pass
+
     if len(sys.argv) < 2:
         print("Usage: python scripts/review_external_logs.py /path/to/logs_dir_or_file [...]")
         sys.exit(1)
