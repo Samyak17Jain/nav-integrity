@@ -13,7 +13,6 @@ Usage:
 import glob
 import os
 import sys
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -23,7 +22,13 @@ from pyulog import ULog
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from src.px4_adapter import load_attitude_quaternion_df, load_gnss_samples, load_imu_samples
-from src.px4_conversion import common_t0_ns, convert_gnss_samples, convert_imu_samples, gnss_measurements_to_df, imu_measurements_to_df
+from src.px4_conversion import (
+    common_t0_ns,
+    convert_gnss_samples,
+    convert_imu_samples,
+    gnss_measurements_to_df,
+    imu_measurements_to_df,
+)
 
 
 def extract_metadata(ulog: ULog) -> dict:
@@ -31,7 +36,7 @@ def extract_metadata(ulog: ULog) -> dict:
     msg_labels = ulog.msg_info_dict
     hardware = msg_labels.get("ver_hw", msg_labels.get("sys_name", "Unknown HW"))
     sw_git = msg_labels.get("ver_sw_release", msg_labels.get("ver_sw", "Unknown SW"))
-    
+
     # Check for sys_autostart or airframe type
     airframe = "Unknown Airframe"
     for p in ulog.initial_parameters.keys():
